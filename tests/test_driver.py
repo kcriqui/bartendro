@@ -372,3 +372,28 @@ def test_start_commands_are_resent_when_rejected_or_not_running(monkeypatch):
     flaky(monkeypatch, fail_every=1, reason="ACK crc fail", rejected=True)
     assert not d.dispense_ticks(0, 50)  # rejected every time: 3 tries, then failed
     assert d.stats["ACK crc fail"] == 3 and d.stats["failed"] == 1
+
+
+def test_pour_returns_when_each_pump_finished(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)  # at 1000x both finish before the first poll
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    finished = d.pour_ml({0: 90, 1: 30}, mixing="off")
+    assert set(finished) == {0, 1} and 0 < finished[1] < finished[0]  # 30 ml stops before 90 ml
+
+
+@pytest.mark.parametrize("fails, warns", [(2, False), (40, True)])
+def test_status_check_failures_are_quiet_unless_a_pump_stays_silent(monkeypatch, caplog, fails, warns):
+    monkeypatch.setattr(SimBus, "time_scale", 1.0)
+    monkeypatch.setattr(driver_mod, "STATUS_SILENCE_WARN", 0.3)
+    bus = SimBus.with_dispensers(1)
+    d = make(bus)
+    real = d.is_dispensing
+    left = iter(range(fails))
+    d.is_dispensing = lambda i: (-1, -1) if next(left, None) is not None else real(i)
+    with caplog.at_level(logging.DEBUG, logger="bartendro"):
+        d.pour_ml({0: 20}, mixing="off", poll=0.02)
+    loud = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert bool(loud) is warns
+    if warns:
+        assert len(loud) == 1 and "hasn't answered status checks" in loud[0].getMessage()

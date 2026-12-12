@@ -86,6 +86,12 @@ wrong (`10 08 88` for id 0x10, framing errors on the Pi's UART), every time. One
 gives clean replies (`10 10 10`). The 1 MHz clock is the likely reason the relay can't keep up
 with both directions at once. Packet-mode traffic is half duplex and was fine (pings, versions).
 
+**The router's clock chip.** The 15-port router has a DS1307 battery-backed clock (U3) on the
+Pi's I2C bus (RPI_SDA / RPI_SCL, beside the ATmega at 0x04); it answers at 0x68. The firmware
+never used it; Pi OS can, with the `i2c-rtc,ds1307` overlay. On the desk router its clock-halt
+bit was set and it read 2000-01-01 (never started, or no coin cell in J20). See the offline plan
+in `docs/plans/`.
+
 **Packet errors and retries.** `bartendro-hw commtest` (no motors) repeats pings, version and
 level reads. Desk baseline, 2 dispensers, 1 try each: pings fail ~0.25%, exchanges with a reply
 packet 3-8%, both directions (replies with CRC errors; the dispenser reporting our packet garbled).

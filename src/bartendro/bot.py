@@ -371,12 +371,13 @@ class Bot:
                       "max_speed": options.get(s, "pump_max_speed")}
         t0 = time.monotonic()
         before = dict(getattr(self.driver, "stats", {}))
-        self.driver.pour_ml({n - 1: ml for n, ml in pumps.items()}, always_fast=fast, ticks_per_ml=cal,
-                            **mixing)
+        finished = self.driver.pour_ml({n - 1: ml for n, ml in pumps.items()}, always_fast=fast,
+                                       ticks_per_ml=cal, **mixing) or {}
         after = getattr(self.driver, "stats", {})
         packets, retried = (after.get(k, 0) - before.get(k, 0) for k in ("exchanges", "retried"))
-        log.info("poured %s: %s in %.1f s (%d packets, %d retried)", plan.name,
-                 ", ".join(f"#{n} {ml:.1f} ml" for n, ml in sorted(pumps.items())),
+        log.info("poured %s (%s): %s in %.1f s (%d packets, %d retried)", plan.name, mixing["mixing"],
+                 ", ".join(f"#{n} {ml:.1f} ml" + (f" done at {finished[n - 1]:.1f} s" if n - 1 in finished else "")
+                           for n, ml in sorted(pumps.items())),
                  time.monotonic() - t0, packets, retried)
 
     def _pour(self, plan: Plan, shot_ingredient: int | None = None, test: bool = False) -> None:

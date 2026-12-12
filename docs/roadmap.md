@@ -23,6 +23,8 @@ Python 3.11: keep the code 3.11-compatible. One codebase, per-bot config.
 4. **Recipe database** - done 2026-10-01: `src/bartendro/data/classics.toml`, 62 drinks
    ([recipes.md](recipes.md)).
 5. **Install script / systemd service, NetworkManager hotspot, Chromium kiosk** - not started.
+   Parties without internet (hotspot fallback, captive menu, QR codes, the time from the router's
+   clock chip or the guests' phones): [plan](plans/2026-12-12-offline-party-network-and-clock.md).
    Includes SD-card protection and the kiosk for the Waveshare 10.1" screen
    ([project-notes.md](project-notes.md#pi-model-and-performance-2026-10-02)).
 

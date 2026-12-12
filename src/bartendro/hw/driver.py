@@ -54,6 +54,7 @@ KICK_MIN_TICKS = 30  # a burst must outlast the kick by far: a speed change afte
 #                      finished would start the motor with no tick target (it would run on).
 #                      Shorter slow bursts run at full speed instead (< 1.5 s; unkicked they may not start)
 
+STATUS_SILENCE_WARN = 2.0  # s of failed status checks on one pump before the pour loop says so
 RETRIES = 3  # tries per command: ~4% of exchanges with a reply fail on the 15-port router
 RESUME_PING_TIMEOUT = 0.2  # s: an ACK takes a few ms; a dispenser in id mode never sends one
 DISCOVERY_RETRIES = 5  # the old code retried forever on garbled id replies
@@ -266,8 +267,10 @@ class Driver:
     def is_dispensing(self, i: int) -> tuple[int, int]:
         """(dispensing, over_current); (-1, -1) if every try failed (motor noise, garbled relay):
         callers poll again."""
+        # quiet: callers poll again a moment later, and say so if a pump stays silent; a lost
+        # reply mustn't hold up the pour loop
         body = self._request(i, p.body8(self._id(i), p.IS_DISPENSING, 0), ack_timeout=0.1,
-                             reply_timeout=0.1)  # a lost reply mustn't hold up the pour loop
+                             reply_timeout=0.1, quiet=True)
         return (body[2], body[3]) if body else (-1, -1)
 
     def update_liquid_levels(self) -> bool:
@@ -347,8 +350,9 @@ class Driver:
                 timeout: float = 120.0, ticks_per_ml: dict[int, float] | None = None,
                 mixing: str = "off", pulses: int = DEFAULT_PULSES,
                 ticks_per_second: float = DEFAULT_TICKS_PER_SECOND, max_speed: int = FULL_SPEED,
-                rates: dict[int, dict[int, float]] | None = None) -> None:
-        """Pour {dispenser index: ml} and wait until all pumps stop.
+                rates: dict[int, dict[int, float]] | None = None) -> dict[int, float]:
+        """Pour {dispenser index: ml}, wait until all pumps stop, and return when each finished
+        ({index: seconds after the start}, to within a status poll).
         Speeds as in mixer._dispense_recipe: amounts under 20 ml go at half speed.
         `ticks_per_ml` overrides the calibration per dispenser index (default TICKS_PER_ML).
         `mixing` (new; the old app always started every pump at once, "off"): "together" starts
@@ -371,6 +375,9 @@ class Driver:
         pending = pour_schedule(jobs, mixing, pulses, ticks_per_second, rates)
         kicks: list[tuple[float, int, int]] = []  # (when, index, speed): drop from the kick start
         kicked: set[int] = set()  # pumps sent a speed change: stopped explicitly at the end
+        finished: dict[int, float] = {}  # pump seconds after the start when each one stopped
+        silent: dict[int, float] = {}  # since when a pump's status checks have failed
+        warned: set[int] = set()
         # The simulator runs its pumps faster in tests; follow its clock (1 on real hardware).
         scale = getattr(self.ser, "time_scale", 1.0)
 
@@ -421,13 +428,20 @@ class Driver:
                 for i in sorted(running):
                     dispensing, over_current = self.is_dispensing(i)
                     if dispensing < 0 or over_current < 0:
-                        log.warning("is_dispensing on #%d failed (motor noise?), retrying", i + 1)
+                        silent.setdefault(i, time.monotonic())
+                        quiet_for = time.monotonic() - silent[i]
+                        if quiet_for > STATUS_SILENCE_WARN and i not in warned:
+                            warned.add(i)
+                            log.warning("dispenser #%d hasn't answered status checks for %.1f s", i + 1,
+                                        quiet_for)
                         continue
+                    silent.pop(i, None)
                     if over_current:
                         stalled = i
                         raise OverCurrentError(f"pump #{i + 1} stalled (over current); other pumps stopped")
                     if dispensing == 0:
                         running.discard(i)
+                        finished[i] = round((time.monotonic() - start) * scale, 1)  # its last burst
                 if pending or running:
                     due = min((at for at, *_ in pending + kicks), default=now + poll * scale)
                     time.sleep(max(0.0, min(poll, (due - now) / scale)))
@@ -440,6 +454,7 @@ class Driver:
         # A speed change that reached a pump just after its burst ended would start it with no
         # tick target (and is_dispensing would say it's stopped): make sure.
         self._stop_quietly(sorted(kicked))
+        return finished
 
     # ---------------------------------------------------------------- private
 
