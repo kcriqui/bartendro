@@ -24,3 +24,7 @@ build/
 !deploy/demo-bot.db
 .coverage
 htmlcov/
+
+# Claude memory: private notes (public repo). No trailing slash: it becomes a link,
+# and git treats a link as a file, so ".claude/memory/" would not match it.
+.claude/memory

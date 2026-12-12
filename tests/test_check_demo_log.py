@@ -19,6 +19,8 @@ def test_routine_scanning_and_visitors_are_ok():
     entries = [entry(50, "45.148.10.8", "GET", "/.git/config", 404),
                entry(40, "81.171.72.93", "GET", "/wp-config.php", 404),
                entry(30, "73.222.53.150", "GET", "/", 200), entry(30, "73.222.53.150", "WS", "/ws", 101),
+               entry(25, "73.222.53.150", "GET", "/sim", 200),  # the simulator page (2026-10-31)
+               entry(25, "73.222.53.150", "WS", "/ws/sim", 101),
                entry(20, "100.77.157.38", "POST", "/admin/party/3", 303)]   # Kevin's tailnet
     alerts, notes = cdl.check(entries, None, NOW)
     assert alerts == []

@@ -1,9 +1,8 @@
 # Project notes
 
-Decisions and findings that aren't obvious from the code. Kept here (on the NAS, in the repo)
-so they're the same from every PC. Plans live in [plans/](plans/); status and backlog in
-[status.md](status.md); code map in [architecture.md](architecture.md); recipe rules in
-[recipes.md](recipes.md); workflow in [development.md](development.md); the demo in
+Decisions and findings that aren't obvious from the code. Plans live in [plans/](plans/); goal
+and milestones in [roadmap.md](roadmap.md); code map in [architecture.md](architecture.md); recipe
+rules in [recipes.md](recipes.md); workflow in [development.md](development.md); hosting a demo in
 [hosting.md](hosting.md).
 
 ## Touchscreen for the 15-pump bots (2026-10-01)
@@ -63,32 +62,6 @@ echo_dispenser()/echo_rpi() and the startup line init (~20 lines, 3-entry pin ta
 avr-gcc + an AVR ISP programmer, so only if testing shows problems. Kevin's board may not even run
 the repo's version of the firmware.
 
-## Hosted demo bot (2026-10-02)
-
-Fully working copy with simulated pumps for colleagues outside the LAN ([hosting.md](hosting.md)):
-TrueNAS custom app **`bartendro-demo`** (Install via YAML with `deploy/truenas-demo.yaml`, entered
-as one-line JSON because the TrueNAS editor auto-indents), NAS port **8077**, made public by Kevin
-with `tailscale funnel --bg 8077` in the TrueNAS tailscale app's shell. One shared bot, no
-password (Kevin's choice). Restart the app to reset it.
-Since 2026-10-02 it runs a copy of the bot database (`deploy/demo-bot.db`, committed - Kevin chose
-that over mounting build/bartendro.db from the NAS, so his recipes are public on GitHub) instead of
-the showcase. Refresh: copy build/bartendro.db over it, push, redeploy.
-Public URL: **https://truenas-scale.tail4c32e5.ts.net** (LAN: http://truenas:8077).
-Watching it (2026-10-03): access log on the NAS + `scripts/check_demo_log.py`, run by the scheduled
-Claude task bartendro-demo-watch on Kevin's home PC only (he chose that over a NAS cron job; runs
-missed while the PC is off happen at the next app launch, nothing is lost). Kevin: if the reports
-show a lot of scanners, password-protect the demo site (shared password, demo only - the bots stay
-login-free).
-- New code reaches it only when the app is edited/redeployed in TrueNAS (`pull_policy: build`).
-- The first build failed with a transient "SSL connection timeout" fetching from GitHub; a retry
-  worked. If it recurs, publish a prebuilt image (GHCR) instead of building on the NAS.
-- NAS access: originally only the TrueNAS web UI (Kevin's Chrome; app logs needed Kevin to run
-  `sudo tail -n 40 /var/log/app_lifecycle.log`). Since late October there's **root SSH and the
-  REST API** (Kevin's global CLAUDE.md; [development.md](development.md#nas-access)). Tailnet ACL /
-  Funnel policy changes are still Kevin's call.
-- The static GitHub Pages demo was removed on 2026-10-02 (gh-pages deleted). GitHub's API refused
-  to switch Pages off for this fork; with no branch it serves nothing.
-
 ## Bot database (2026-10-02)
 
 `build/bartendro.db` (on the NAS, git-ignored) is the database for Kevin's bots: the recipes and
@@ -119,7 +92,7 @@ Corpse Reviver #2 / No. 2 and Rum, Light / Rum, White (not asked). Typos fixed l
 Daiquiri, Santa Ana.
 
 Parties in the bot database (both inactive): Halloween (from the showcase) and **Yurtville Weekend**
-(Kevin's party at the end of July at Yurtville, in the redwoods near Santa Cruz): US Forest Service
+(a summer party): US Forest Service
 colours (green #1f4d2b, brown #5b3a1e, yellow), logo `deploy/uploads/yurtville.svg` (banjo + lasers +
 redwoods, drawn for this project; also in build/uploads), no drink list yet = every drink.
 
@@ -149,19 +122,6 @@ font pixel on the 16-row board (`static/led-font.js`). Kevin picked it from a si
 8x13, 9x15 (regular + bold) and Helvetica 12 (scratch: build/fonts/compare.html, bdf2json.py). Tried
 before and rejected: canvas text (strokes too thick), the Adafruit GFX 5x7 (boring), 5x7 doubled with
 Scale2x (too smoothed). Pixel Operator (CC0, 16 px) wasn't reachable to try.
-
-## Code review and the public repo (2026-10-03)
-
-Kevin's friend Chris (christopherheiny@gmail.com) offered to review the code.
-[PR #1](https://github.com/kcriqui/bartendro/pull/1): `modernize` -> `master` inside the fork
-(not upstream), a review PR - not for merging yet - with a reading guide (hardware protocol, driver,
-bot state machine, migrations first; recipes / art / `ui/` skippable). Kevin emailed him the link
-himself. No comments yet as of 2026-10-24. Before Chris reviews, `ruff` / `pytest-cov` / `vulture`
-were added and their findings fixed (779946a).
-
-The fork is **public**: anyone can read the code, the notes (demo URL, NAS / tailnet names) and the
-bot database. Kevin hasn't asked to change that; a private copy would need a GitHub token on TrueNAS
-for the demo build.
 
 ## Pi model and performance (2026-10-02)
 

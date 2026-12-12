@@ -40,7 +40,7 @@ FLOOD_PER_MIN = 120
 LOG_STALE_HOURS = 36
 OURS = [ipaddress.ip_network(n) for n in ("127.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
                                           "10.0.0.0/8", "100.64.0.0/10")]  # LAN, Docker, tailnet
-APP_PATHS = re.compile(r"^/($|menu(/|$)|drink/|shots$|admin(/|$)|api/|static/|uploads/|ws$|favicon\.ico$|robots\.txt$)")
+APP_PATHS = re.compile(r"^/($|menu(/|$)|drink/|shots$|admin(/|$)|api/|static/|uploads/|ws(/sim)?$|sim$|favicon\.ico$|robots\.txt$)")
 # a crawler says so in its user agent: "...; ClaudeBot/1.0; +claudebot@anthropic.com", Googlebot, GPTBot...
 CRAWLER = re.compile(r"([\w.-]*(bot|crawler|spider|slurp)[\w.-]*)(/[\d.]+)?", re.IGNORECASE)
 PROBE = re.compile(r"\.(php|asp|aspx|jsp|cgi|env|git|sql|bak|zip|tar|gz|xml|yml|yaml|ini|log|pwd)\b|"
