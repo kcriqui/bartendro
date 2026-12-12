@@ -108,18 +108,21 @@ def pack_7bit(data: bytes) -> bytes:
 
 
 def unpack_7bit(data: bytes) -> bytes:
-    """Inverse of pack_7bit (port of pack7.c unpack_7bit)."""
+    """Inverse of pack_7bit (port of pack7.c unpack_7bit).
+
+    Masked like the C code's uint16_t buffer and uint8_t output: a garbled byte with its top bit
+    set (seen on a real bot) must give a packet that fails the CRC, not a ValueError."""
     buffer = 0
     bitcount = 0
     out = bytearray()
     i = 0
     while True:
         if bitcount < 8:
-            buffer = (buffer << 7) | data[i]
+            buffer = ((buffer << 7) | data[i]) & 0xFFFF
             i += 1
             bitcount += 7
         if bitcount >= 8:
-            out.append(buffer >> (bitcount - 8))
+            out.append((buffer >> (bitcount - 8)) & 0xFF)
             buffer &= (1 << (bitcount - 8)) - 1
             bitcount -= 8
         if i == len(data):

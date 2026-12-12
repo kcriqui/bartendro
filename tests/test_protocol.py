@@ -41,6 +41,20 @@ def test_decode_detects_corruption():
     assert p.decode(b"\x00" * 3)[0] == p.ACK_TIMEOUT
 
 
+def test_decode_survives_bytes_with_the_top_bit_set():
+    # A garbled reply on a real bot had a byte >= 0x80 (packed bytes are 7-bit): it raised
+    # ValueError in unpack_7bit and crashed bartendro-hw. Like pack7.c, the stray bit is either
+    # dropped (the packet is still right) or the packet fails the CRC - never an exception.
+    body = p.body8(1, p.PING)
+    raw = bytes(p.encode(body))[2:]
+    for pos in range(len(raw)):
+        bad = bytearray(raw)
+        bad[pos] |= 0x80
+        ack, got = p.decode(bytes(bad))
+        assert (ack, got) == (p.ACK_OK, body) or (ack != p.ACK_OK and got == b"")
+    assert p.decode(b"\xff" * p.RAW_PACKET_SIZE)[0] != p.ACK_OK
+
+
 def test_body_layouts_match_firmware_struct():
     # packet_t: dest, type, then a 4-byte union (little endian on AVR)
     assert p.body32(5, p.TIME_DISPENSE, 950) == bytes([5, 6, 0xB6, 0x03, 0, 0])
