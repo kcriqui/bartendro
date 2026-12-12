@@ -8,7 +8,11 @@ comment (e.g. "discovery retries are now bounded").
 **Hardware (`hw/`)**
 - `protocol.py` - packet format, CRC16, 7-bit packing; must match `firmware/common/packet.h` and
   `pack7.c` byte for byte.
-- `router.py` - smbus2, I2C bus 1, address 4. `status_led.py` - gpiozero, BCM 24/23/25 = board pins
+- `router.py` - smbus2, I2C bus 1, address 4. Never resets within 17.5 s of the last reset (the
+  15-port router runs at 1 MHz and blocks ~16 s after one; see
+  [project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12)). `state.py` - a
+  small file in /tmp shared by the web app and `bartendro-hw`: last reset time + last discovery.
+  `status_led.py` - gpiozero, BCM 24/23/25 = board pins
   18/16/22.
 - `driver.py` - port of `ui/bartendro/router/driver.py` plus the pour loop of
   `mixer._dispense_recipe` (amounts under 20 ml go at half speed). **Pour mixing** (2026-10-31,
@@ -20,7 +24,9 @@ comment (e.g. "discovery retries are now bounded").
   one: the firmware ignores (but ACKs) a dispense while its motor runs. Some firmware commands are ported
   but unused (comm_test, LED patterns, flush_saved_tick_count, set_liquid_level_thresholds) - keep.
 - `simulator.py` - fake router + dispensers speaking the real protocol. `connect.py` - open the
-  hardware or the simulator.
+  hardware or the simulator; on hardware, `Driver.connect()` reuses the dispensers the last
+  discovery found if they all answer a ping (no reset), else discovers. `bartendro-hw discover`
+  and the Reset button always discover.
 
 **Database (`db/`)**
 - `models.py` (tables), `migrations/` (Alembic, no alembic.ini; run via `db.upgrade()`),

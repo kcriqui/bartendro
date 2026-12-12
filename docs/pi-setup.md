@@ -25,7 +25,9 @@ After a reboot `/dev/serial0` points to `/dev/ttyAMA0`; `bartendro-hw` uses
 sudo raspi-config nonint do_i2c 0
 ```
 
-The router answers at address 4 on bus 1 (`i2cdetect -y 1` from `i2c-tools` shows `04`).
+The router answers at address 4 on bus 1. Check with `i2cdetect -y -a 1 0x04 0x04` (from
+`i2c-tools`; it should show `04`). A plain `i2cdetect -y 1` can't show it: by default it only scans
+0x08-0x77.
 
 ## 3. Install
 
@@ -106,7 +108,11 @@ like the 15-port router (same I2C address and commands), so everything above app
 
 ## What to check on real hardware
 
-- All dispensers found, in port order; no "ID CONFLICT" lines.
+- All dispensers found, in port order; no "ID CONFLICT" lines. Other `bartendro-hw` commands
+  reuse what `discover` found (no reset) if the dispensers still answer. A `discover` within ~17 s
+  of the last reset first waits ("router still busy"): the 15-port router runs at 1 MHz, see
+  [project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12). Checked
+  2026-12-12 on a 15-port router with 2 dispensers.
 - `flash`: every dispenser LED changes pattern at the same moment (router sync line).
 - Status LED colours: the old code swaps green/blue when the dispensers report firmware
   v3+. If `status-led green` shows blue, note the firmware version from `discover`.

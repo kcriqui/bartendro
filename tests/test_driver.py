@@ -33,6 +33,19 @@ def test_discovers_small_bot_with_gaps():
     assert [(x.index, x.port, x.id) for x in d.dispensers] == [(0, 0, 10), (1, 1, 11), (2, 5, 12)]
 
 
+def test_id_queries_are_sent_one_at_a_time(monkeypatch):
+    # A "???" burst gets garbled by the 15-port router's relay (real bot, 2026-12-12): the reply
+    # to one '?' overlaps the next. Discovery must send each '?' on its own.
+    bus = SimBus.with_dispensers(2)
+    writes = []
+    real_write = bus.serial.write
+    monkeypatch.setattr(bus.serial, "write", lambda data: writes.append(bytes(data)) or real_write(data))
+    d = make(bus)
+    assert d.count() == 2
+    assert b"?" in writes
+    assert not any(w.count(b"?") > 1 for w in writes)
+
+
 def test_ports_limits_discovery():
     # mini-router: only ports 0-2 exist, so a dispenser on port 5 is never seen
     bus = SimBus({0: SimDispenser(10), 2: SimDispenser(12), 5: SimDispenser(15)})

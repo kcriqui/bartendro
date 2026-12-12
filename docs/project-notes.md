@@ -62,6 +62,33 @@ echo_dispenser()/echo_rpi() and the startup line init (~20 lines, 3-entry pin ta
 avr-gcc + an AVR ISP programmer, so only if testing shows problems. Kevin's board may not even run
 the repo's version of the firmware.
 
+## 15-port router on real hardware (2026-12-12)
+
+First test on a real bot: Pi 4, 15-port router, two V3 dispenser boards (firmware v4) on ports 0
+and 1. Two findings, both handled in software because routers in the field can't be changed.
+
+**The router runs at 1 MHz, not 8 MHz.** `firmware/router/Makefile` has no `fuses` target (the
+dispenser's sets lfuse 0xE2), so the ATmega168 keeps its factory CKDIV8 fuse and every firmware
+delay is 8x longer. Measured: the reset pulse reaches the dispensers 0.90 s after the reset command
+(~0.11 s expected), and a second reset sent 3 s later took 13.7 s (the router's blocking "wait 2 s
+for dispensers to start up" lasts ~16 s, and a reset received meanwhile is acted on only
+afterwards - re-selecting port 0 and restarting the dispensers in the middle of whatever comes
+next). Assume every 15-port router behaves like this. `RouterSelect.reset()` waits 1.2 s for the
+pulse and never sends a reset within 17.5 s of the last one (`ROUTER_BUSY_TIME`, shared across
+processes through `hw/state.py`). Resets are only really needed after a pump stall (a stalled
+dispenser ignores everything until it restarts) and to find dispensers again without a power
+cycle, so `Driver.connect()` reuses the last discovery when the dispensers still answer a ping;
+before that, every `bartendro-hw` command and web app start reset the router.
+
+**"???" gets garbled.** The router relays dispenser -> Pi bit by bit in pin-change interrupts. In
+discovery the old code sent "???" in one burst; each reply overlapped the next '?' and came back
+wrong (`10 08 88` for id 0x10, framing errors on the Pi's UART), every time. One '?' at a time
+gives clean replies (`10 10 10`). The 1 MHz clock is the likely reason the relay can't keep up
+with both directions at once. Packet-mode traffic is half duplex and was fine (pings, versions).
+
+The sync line is also clocked 8x slower than designed (dispenser LED animations run slower) - the
+old software had the same, so it is how these bots have always looked.
+
 ## Bot database (2026-10-02)
 
 `build/bartendro.db` (on the NAS, git-ignored) is the database for Kevin's bots: the recipes and

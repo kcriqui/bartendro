@@ -198,8 +198,10 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     try:
+        # `discover` always discovers (resets the dispensers); other commands reuse the
+        # dispensers the last discovery found when they still answer.
         with open_driver(device=args.device, i2c_bus=args.i2c_bus, simulate=args.sim,
-                         ports=args.ports) as driver:
+                         ports=args.ports, resume=args.fn is not cmd_discover) as driver:
             if args.sim:
                 driver.sim.time_scale = 1.0
             return args.fn(driver, args)

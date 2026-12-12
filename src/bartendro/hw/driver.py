@@ -35,6 +35,7 @@ DEFAULT_TICKS_PER_SECOND = 40  # pump speed at full speed: a guess until measure
 MIN_PULSE_TICKS = 6  # ~2 ml: smaller bursts aren't worth a stop and start
 NEARLY_LONGEST = 0.9  # pours at least this long (vs the longest) run in one go
 
+RESUME_PING_TIMEOUT = 0.2  # s: an ACK takes a few ms; a dispenser in id mode never sends one
 DISCOVERY_RETRIES = 5  # the old code retried forever on garbled id replies
 
 
@@ -58,13 +59,14 @@ class Driver:
     timeout attribute); `router` is a RouterSelect (or the simulator's stand-in);
     `status_led` is optional. `ports` is how many router ports to scan (3 on the mini-router)."""
 
-    def __init__(self, serial, router, status_led=None, ports: int = MAX_DISPENSERS):
+    def __init__(self, serial, router, status_led=None, ports: int = MAX_DISPENSERS, state=None):
         if not 1 <= ports <= MAX_DISPENSERS:
             raise DriverError(f"ports must be 1-{MAX_DISPENSERS}, not {ports}")
         self.ser = serial
         self.router = router
         self.status_led = status_led
         self.ports = ports
+        self.state = state  # HwState: the last discovery, reused by connect()
         self.dispensers: list[Dispenser] = []
         self.version = DISPENSER_DEFAULT_VERSION
         self.startup_log: list[str] = []
@@ -97,8 +99,13 @@ class Driver:
             time.sleep(0.01)
             for _attempt in range(DISCOVERY_RETRIES):
                 self.ser.reset_input_buffer()
-                self.ser.write(b"???")  # each '?' makes the dispenser send its id
-                data = self.ser.read(3)
+                # Each '?' makes the dispenser send its id. Ask three times, one '?' at a time:
+                # sent as one "???" burst, a dispenser's reply overlaps the next '?' and the
+                # 15-port router's software relay garbles it (seen on a Pi 4, 2026-12-12).
+                data = b""
+                for _ in range(3):
+                    self.ser.write(b"?")
+                    data += self.ser.read(1)
                 hexs = " ".join(f"{b:02X}" for b in data)
                 if len(data) == 3:
                     if not (data[0] == data[1] == data[2]):
@@ -137,7 +144,52 @@ class Driver:
                     self.status_led.swap_blue_green()
             log.info("dispenser firmware version %d (checked dispenser #1 only)", self.version)
             self.led_idle()
+        if self.state is not None:
+            self.state.update(dispensers=[[d.port, d.id] for d in self.dispensers],
+                              version=self.version)
         return self.dispensers
+
+    def connect(self, resume: bool = True) -> list[Dispenser]:
+        """Reuse the dispensers the last discovery found (any process) if they all still answer;
+        otherwise discover. Saves a router reset, which on a 1 MHz router blocks the next reset
+        for ~17 s (see router.py) - every bartendro-hw command used to reset."""
+        saved = self.state.load() if self.state is not None else {}
+        if resume and self.resume(saved.get("dispensers"), saved.get("version")):
+            return self.dispensers
+        return self.discover()
+
+    def resume(self, known, version=None) -> bool:
+        """Use dispensers found earlier ([[port, id], ...]) without resetting them: after a
+        discovery they stay in packet mode, so a ping reaches them. False (and no dispensers)
+        if the list is empty or unusable, or any of them doesn't answer."""
+        self.startup_log = []
+        self.id_conflicts = []
+        self.dispensers = []
+        try:
+            found = [Dispenser(index=i, port=int(port), id=int(did))
+                     for i, (port, did) in enumerate(known or [])]
+        except (TypeError, ValueError):
+            return False
+        if not found or any(not 0 <= d.port < self.ports or not 0 < d.id < 255 for d in found):
+            return False
+        self.dispensers = found
+        self.ser.timeout = RESUME_PING_TIMEOUT
+        try:
+            ok = all(self.ping(i) for i in range(len(found)))
+        finally:
+            self.ser.timeout = DEFAULT_TIMEOUT
+        if not ok:
+            self.dispensers = []
+            return False
+        if isinstance(version, int) and version > DISPENSER_DEFAULT_VERSION:
+            self.version = version
+            if self.status_led:
+                self.status_led.swap_blue_green()
+        else:
+            self.version = DISPENSER_DEFAULT_VERSION
+        self._log_startup(f"reusing {len(found)} dispenser(s) from the last discovery: "
+                          + ", ".join(f"port {d.port} id {d.id:02X}" for d in found))
+        return True
 
     def _handle_id_conflicts(self) -> None:
         """Two dispensers with the same id can't be told apart: flag them (their LEDs
