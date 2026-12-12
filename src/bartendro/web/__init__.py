@@ -355,7 +355,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                       for d in rows if d.speeds}
             return page(request, "admin/dispensers.html", rows=rows, ingredients=ingredients,
                         n_makeable=n_makeable, away=away, by_hand=by_hand, makes=makes,
-                        all_ingredients=all_ingredients, speeds=speeds)
+                        all_ingredients=all_ingredients, speeds=speeds, versions=bot.versions())
 
     @app.post("/admin/on-hand")
     async def save_on_hand(request: Request):

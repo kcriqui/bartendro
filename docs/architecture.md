@@ -37,6 +37,11 @@ comment (e.g. "discovery retries are now bounded").
   option `pump_ticks_per_second` (27: measured 26-29 dry, 2026-12-12). A pump's next burst waits for its last
   one: the firmware ignores (but ACKs) a dispense while its motor runs. Some firmware commands are ported
   but unused (comm_test, LED patterns, flush_saved_tick_count, set_liquid_level_thresholds) - keep.
+  **Firmware versions** (2026-12-12): discovery asks every dispenser (`Dispenser.version`; the
+  old app asked #1 only); v2 (V2 boards, pre-2014) ACKs GET_VERSION but never answers. Same
+  commands otherwise. Reverse (Empty line) is refused / hidden on v2, as the old app hid it.
+  `driver.version` follows #1 (status LED colours, bartendro-hw). The saved discovery keeps
+  [port, id, version].
   **Retries** (2026-12-12): every command goes through `_exchange` (up to `RETRIES` = 3 tries;
   each failed try logged at DEBUG, running out of tries at ERROR). Commands that start a motor go
   through `_send_start`: resent only if the dispenser said our packet arrived garbled, or (tick

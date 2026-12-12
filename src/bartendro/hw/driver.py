@@ -73,6 +73,14 @@ class Dispenser:
     index: int  # 0-based, order found
     port: int  # router port 0-14
     id: int  # id stored in the dispenser
+    # Firmware version: 2 (before 2014; on V2 boards - the firmware refuses the wrong board) never
+    # answers GET_VERSION. A bot can mix V2 and V3 boards: each is asked (the old app asked #1 only).
+    version: int = DISPENSER_DEFAULT_VERSION
+
+    @property
+    def reverses(self) -> bool:
+        """Whether it can run backwards: the old app offered reverse on firmware 3+ only."""
+        return self.version > DISPENSER_DEFAULT_VERSION
 
 
 class Driver:
@@ -160,19 +168,24 @@ class Driver:
         self._handle_id_conflicts()
 
         if self.dispensers:
-            v = self.get_version(0)
-            if v < 0:
-                self.version = DISPENSER_DEFAULT_VERSION
-            else:
-                self.version = v
-                if self.status_led:
-                    self.status_led.swap_blue_green()
-            log.info("dispenser firmware version %d (checked dispenser #1 only)", self.version)
+            for i, d in enumerate(self.dispensers):
+                v = self.get_version(i)
+                d.version = max(DISPENSER_DEFAULT_VERSION, v)
+            self._set_version()
+            log.info("dispenser firmware: %s", ", ".join(f"#{i + 1} v{d.version}"
+                                                         for i, d in enumerate(self.dispensers)))
             self.led_idle()
         if self.state is not None:
-            self.state.update(dispensers=[[d.port, d.id] for d in self.dispensers],
+            self.state.update(dispensers=[[d.port, d.id, d.version] for d in self.dispensers],
                               version=self.version)
         return self.dispensers
+
+    def _set_version(self) -> None:
+        """`version` (shown by bartendro-hw, and the status LED's colours) follows dispenser #1,
+        as in the old app."""
+        self.version = self.dispensers[0].version if self.dispensers else DISPENSER_DEFAULT_VERSION
+        if self.version > DISPENSER_DEFAULT_VERSION and self.status_led:
+            self.status_led.swap_blue_green()
 
     def connect(self, resume: bool = True) -> list[Dispenser]:
         """Reuse the dispensers the last discovery found (any process) if they all still answer;
@@ -191,9 +204,11 @@ class Driver:
         self.id_conflicts = []
         self.dispensers = []
         try:
-            found = [Dispenser(index=i, port=int(port), id=int(did))
-                     for i, (port, did) in enumerate(known or [])]
-        except (TypeError, ValueError):
+            # [port, id, version]; [port, id] from before versions were kept per dispenser
+            found = [Dispenser(index=i, port=int(e[0]), id=int(e[1]),
+                               version=int(e[2]) if len(e) > 2 else int(version or DISPENSER_DEFAULT_VERSION))
+                     for i, e in enumerate(known or [])]
+        except (TypeError, ValueError, IndexError):
             return False
         if not found or any(not 0 <= d.port < self.ports or not 0 < d.id < 255 for d in found):
             return False
@@ -207,12 +222,7 @@ class Driver:
         if not ok:
             self.dispensers = []
             return False
-        if isinstance(version, int) and version > DISPENSER_DEFAULT_VERSION:
-            self.version = version
-            if self.status_led:
-                self.status_led.swap_blue_green()
-        else:
-            self.version = DISPENSER_DEFAULT_VERSION
+        self._set_version()
         self._log_startup(f"reusing {len(found)} dispenser(s) from the last discovery: "
                           + ", ".join(f"port {d.port} id {d.id:02X}" for d in found))
         return True

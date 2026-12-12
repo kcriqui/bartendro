@@ -386,3 +386,26 @@ def test_cleaning_without_calibration_runs_at_full_speed(sessions, monkeypatch):
     monkeypatch.setattr(b.driver, "start", lambda i: started.append(i) or real_start(i))
     b.clean_pump(7)
     assert started == [6]
+
+
+def test_v2_pumps_dont_run_backwards(sessions):
+    bus = SimBus({0: SimDispenser(1), 1: SimDispenser(2, version=2)})
+    b, _bus = make_bot(sessions, bus)
+    assert b.versions() == {1: 3, 2: 2} and not b.reverses(2)
+    with pytest.raises(CantPourError, match="can't run backwards"):
+        b.run_pump(2, 1000, reverse=True)
+    b.run_pump(2, 100)  # forwards is fine
+    b.run_pump(1, 100, reverse=True)
+    with sessions() as s:
+        for n in (1, 2):
+            s.get(Dispenser, n) or s.add(Dispenser(number=n))
+        s.flush()
+        ing = s.scalar(select(Ingredient.id).where(~Ingredient.manual))
+        for n in (1, 2):
+            s.get(Dispenser, n).ingredient_id = ing
+        s.commit()
+    reversed_ = []
+    real = b.driver.set_motor_direction
+    b.driver.set_motor_direction = lambda i, d: (reversed_.append(i) if d == p.MOTOR_DIRECTION_BACKWARD else None) or real(i, d)
+    b.run_pumps(None, 100, reverse=True)  # empty all lines: skips the v2 pump
+    assert reversed_ == [0]

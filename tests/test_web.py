@@ -13,7 +13,7 @@ from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
 from bartendro.db.models import Dispenser, Drink, Ingredient, Party
 from bartendro.hw.driver import Driver
-from bartendro.hw.simulator import SimBus
+from bartendro.hw.simulator import SimBus, SimDispenser
 from bartendro.web import create_app
 
 DEFAULT_DB = Path(__file__).parent.parent / "ui" / "bartendro.db.default"
@@ -490,3 +490,19 @@ def test_pour_mixing_option(env):
     client.post("/admin/options", data={"pour_mixing": "shaken"})  # not a choice: kept as it was
     with sessions() as s:
         assert options.get(s, "pour_mixing") == "together"
+
+
+def test_dispensers_page_shows_versions_and_hides_reverse_on_v2(tmp_path):
+    sessions = open_db(tmp_path / "v2.db")
+    with sessions() as s:
+        import_legacy(DEFAULT_DB, s)
+    bus = SimBus({0: SimDispenser(1), 1: SimDispenser(2, version=2)})
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    b = Bot(driver, sessions)
+    b.start()
+    with TestClient(create_app(b, "Testbot")) as client:
+        page = client.get("/admin").text
+        assert "firmware v3" in page and "firmware v2 (can't run backwards)" in page
+        assert page.count("Empty line</button>") == 1  # only pump #1
+        assert "Pumps with old (v2) firmware are skipped" in page

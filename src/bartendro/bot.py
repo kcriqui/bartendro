@@ -252,18 +252,34 @@ class Bot:
                   background: bool = False) -> None:
         """Admin: run several pumps (None: the ones with a bottle) for ms milliseconds - prime all
         the lines, or empty them back into the bottles (reverse) before swapping bottles."""
+        every = numbers is None
         with self.sessions() as s:
-            if numbers is None:
+            if every:
                 numbers = [d.number for d in s.scalars(select(Dispenser).where(
                     Dispenser.ingredient_id.is_not(None), Dispenser.number <= self.dispenser_count))]
             for n in numbers:
                 self._dispenser(s, n)
+        if reverse:
+            old = [n for n in numbers if not self.reverses(n)]
+            if old and not every:
+                raise CantPourError(f"pump #{old[0]} has old (v2) firmware: it can't run backwards")
+            numbers = [n for n in numbers if n not in old]
+            if not numbers:
+                raise CantPourError("none of the pumps with a bottle can run backwards (v2 firmware)")
         if not numbers:
             raise CantPourError("no pumps have a bottle")
         if not 0 < ms <= RUN_PUMP_MAX_MS:
             raise CantPourError(f"run time must be 1-{RUN_PUMP_MAX_MS} ms")
         self._run(self._run_pumps, [n - 1 for n in numbers], ms, reverse, background=background,
                   allow_broken=True)
+
+    def versions(self) -> dict[int, int]:
+        """{dispenser number: firmware version}."""
+        return {i + 1: getattr(d, "version", 3) for i, d in enumerate(getattr(self.driver, "dispensers", []))}
+
+    def reverses(self, number: int) -> bool:
+        """Whether pump #number can run backwards (firmware 3+: the old app offered it only there)."""
+        return self.versions().get(number, 3) > 2
 
     def clean(self, which: str = "all", background: bool = False) -> None:
         """Run the pumps for 10 s to flush the lines (old CleanCycle). `which`: all/left/right;

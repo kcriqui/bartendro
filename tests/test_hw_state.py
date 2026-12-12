@@ -82,7 +82,7 @@ def test_connect_reuses_the_last_discovery_without_a_reset(tmp_path):
     first = Driver(bus.serial, bus.router, state=st)
     first.connect()  # nothing saved yet: full discovery
     assert resets["n"] == 1
-    assert st.load()["dispensers"] == [[0, 0x10], [1, 0x35]]
+    assert st.load()["dispensers"] == [[0, 0x10, 3], [1, 0x35, 3]]
 
     second = Driver(bus.serial, bus.router, state=st)  # e.g. the next bartendro-hw command
     second.connect()
@@ -115,3 +115,13 @@ def test_discover_ignores_the_saved_list_and_bad_entries_are_not_reused(tmp_path
     assert resets["n"] == 1 and d.count() == 1
     d.connect(resume=False)  # bartendro-hw discover / the Reset button: always resets
     assert resets["n"] == 2
+
+
+def test_resume_accepts_the_old_two_field_entries(tmp_path):
+    bus = SimBus({0: SimDispenser(0x10), 1: SimDispenser(0x35)})
+    Driver(bus.serial, bus.router).discover()  # dispensers now in packet mode
+    st = HwState(tmp_path / "hw.json")
+    st.update(dispensers=[[0, 0x10], [1, 0x35]], version=3)  # saved before per-dispenser versions
+    d = Driver(bus.serial, bus.router, state=st)
+    d.connect()
+    assert [x.version for x in d.dispensers] == [3, 3] and "reusing" in d.startup_log[0]

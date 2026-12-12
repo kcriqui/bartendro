@@ -80,6 +80,16 @@ def test_v2_firmware_has_no_version_reply():
     assert make(bus).version == 2
 
 
+def test_mixed_firmware_versions_are_detected_per_dispenser():
+    bus = SimBus({0: SimDispenser(1), 1: SimDispenser(2, version=2), 2: SimDispenser(3)})
+    d = make(bus)
+    assert [x.version for x in d.dispensers] == [3, 2, 3]
+    assert [x.reverses for x in d.dispensers] == [True, False, True]
+    assert d.version == 3  # follows #1, as in the old app
+    d.pour_ml({0: 20, 1: 20, 2: 20}, mixing="matched")  # v2 pours like the others
+    assert all(bus.ports[i].poured_ticks == int(20 * TICKS_PER_ML) for i in range(3))
+
+
 def test_pour_sends_ticks_and_waits():
     bus = SimBus.with_dispensers(3)
     d = make(bus)
