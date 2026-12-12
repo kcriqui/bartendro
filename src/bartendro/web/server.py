@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from .. import config as config_mod
+from .. import eventlog
 from ..bot import Bot
 from ..db import open_db
 from ..hw.connect import ConnectError, open_driver
@@ -76,6 +77,7 @@ def main(argv=None) -> int:
     else:
         sessions = open_db(db_path)
     log.info("%s: database %s", cfg.name, db_path)
+    event_log = eventlog.setup(Path(db_path).resolve().parent / eventlog.FILE_NAME)
 
     import uvicorn
 
@@ -93,7 +95,7 @@ def main(argv=None) -> int:
             app = create_app(bot, cfg.name, banner=args.banner, allow_uploads=not args.no_uploads,
                              reload_templates=args.dev,
                              access_log=Path(args.access_log) if args.access_log else None,
-                             sim_controls=not args.sim_view_only)
+                             sim_controls=not args.sim_view_only, event_log=event_log)
             uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips="*",
                         log_level="debug" if args.verbose else "info")
     except (ConnectError, RouterError, DriverError) as e:

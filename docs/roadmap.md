@@ -29,3 +29,14 @@ Python 3.11: keep the code 3.11-compatible. One codebase, per-bot config.
 Then: small-pour tuning with real pumps and a scale ([recipes.md](recipes.md#small-pours)), per-pump
 dispenser LEDs ([project-notes.md](project-notes.md#dispenser-leds-2026-10-31)), and the UI ideas in
 [../Davids-ideas.md](../Davids-ideas.md).
+
+## Long term: new router and dispenser firmware (optional)
+
+The Python 3 app works with the boards exactly as they are - most bots can't be reflashed, so
+that stays the baseline. For bots whose owners can reflash them (at least 4 so far), a firmware
+rewrite could make them more reliable: the 15-port router runs at 1 MHz (CKDIV8 left set) and
+relays serial data bit by bit in interrupts, which garbles a few percent of packets and makes a
+reset block it for ~16 s ([project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12)).
+Ideas: run the router at 8 MHz (fuses), relay through hardware instead of pin-change interrupts,
+a non-blocking reset, faster status replies. The app must keep working with both old and new
+firmware (detect the firmware version and adapt).

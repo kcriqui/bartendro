@@ -113,6 +113,9 @@ like the 15-port router (same I2C address and commands), so everything above app
   of the last reset first waits ("router still busy"): the 15-port router runs at 1 MHz, see
   [project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12). Checked
   2026-12-12 on a 15-port router with 2 dispensers.
+- `commtest` (no motors): how many exchanges the router garbles (`--retries 3` = what the app
+  sees). Desk baseline 2026-12-12: ~3% raw, 0% with retries. In a full bot, run it with all 15
+  dispensers connected.
 - `flash`: every dispenser LED changes pattern at the same moment (router sync line).
 - Status LED colours: the old code swaps green/blue when the dispensers report firmware
   v3+. If `status-led green` shows blue, note the firmware version from `discover`.

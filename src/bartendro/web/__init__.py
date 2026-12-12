@@ -28,7 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from starlette.datastructures import UploadFile
 
-from .. import __version__
+from .. import __version__, eventlog
 from ..bot import Bot, BusyError, CantPourError
 from ..db import generation, options, recipes
 from ..db.menu import (
@@ -158,7 +158,8 @@ class PreviewRequest(BaseModel):
 
 def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = None,
                banner: str = "", allow_uploads: bool = True, reload_templates: bool = False,
-               access_log: Path | None = None, sim_controls: bool = True) -> FastAPI:
+               access_log: Path | None = None, sim_controls: bool = True,
+               event_log: Path | None = None) -> FastAPI:
     """`uploads`: folder for party logos (default: "uploads" next to the database).
     `banner`: a line shown on every page (the hosted demo bot: "simulated pumps").
     `allow_uploads=False`: no logo uploads (a copy that's open to the internet).
@@ -166,6 +167,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
     request checks every template file for changes - slow, especially on a network share).
     `access_log`: write one JSON line per request / WebSocket to this file (the hosted demo:
     scripts/check_demo_log.py reads it to spot trouble). Rotated at 5 MB, 5 old files kept.
+    `event_log`: the bot's event log (shown on the admin Log page; default: next to the database).
     `sim_controls=False`: the /sim page (simulated pumps only) can watch but not jam pumps or
     change levels (the public demo, where visitors share one bot)."""
     sessions = bot.sessions
@@ -174,6 +176,8 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
         db_file = sessions.kw["bind"].url.database
         uploads = Path(db_file).resolve().parent / "uploads"
     uploads.mkdir(parents=True, exist_ok=True)
+    if event_log is None:
+        event_log = Path(sessions.kw["bind"].url.database).resolve().parent / eventlog.FILE_NAME
     clients: set[asyncio.Queue] = set()
 
     @asynccontextmanager
@@ -585,7 +589,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
         return RedirectResponse("/admin/options", status_code=303)
 
     @app.get("/admin/log")
-    def admin_log(request: Request, days: int = 7):
+    def admin_log(request: Request, days: int = 7, errors: int = 0):
         since = utcnow() - timedelta(days=days)
         with sessions() as s:
             rows = s.execute(
@@ -597,7 +601,17 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                 .join(Ingredient, Ingredient.id == PourLog.ingredient_id).where(PourLog.time >= since)
                 .group_by(Ingredient.name).order_by(func.count().desc())).all()
             total = s.scalar(select(func.sum(PourLog.size_ml)).where(PourLog.time >= since)) or 0
-            return page(request, "admin/log.html", rows=rows, shots=shots, days=days, total=total)
+            return page(request, "admin/log.html", rows=rows, shots=shots, days=days, total=total,
+                        events=eventlog.entries(event_log, errors_only=bool(errors)), errors=errors)
+
+    @app.get("/admin/events.log")
+    def admin_events_file():
+        text = ""
+        for f in (event_log.with_name(event_log.name + ".3"), event_log.with_name(event_log.name + ".2"),
+                  event_log.with_name(event_log.name + ".1"), event_log):
+            if f.exists():
+                text += f.read_text(encoding="utf-8", errors="replace")
+        return PlainTextResponse(text, headers={"Content-Disposition": 'attachment; filename="bartendro-events.log"'})
 
     # ------------------------------------------------------------------ parties
 

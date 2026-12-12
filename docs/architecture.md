@@ -23,6 +23,12 @@ comment (e.g. "discovery retries are now bounded").
   option `pump_ticks_per_second` (40 until measured). A pump's next burst waits for its last
   one: the firmware ignores (but ACKs) a dispense while its motor runs. Some firmware commands are ported
   but unused (comm_test, LED patterns, flush_saved_tick_count, set_liquid_level_thresholds) - keep.
+  **Retries** (2026-12-12): every command goes through `_exchange` (up to `RETRIES` = 3 tries;
+  each failed try logged at DEBUG, running out of tries at ERROR). Commands that start a motor go
+  through `_send_start`: resent only if the dispenser said our packet arrived garbled, or (tick
+  dispenses) it says its motor isn't running - a timed run can't be asked, so it isn't resent
+  after a lost ACK. Pattern segments aren't repeated (they'd be added twice). LED broadcasts
+  (no ACK) are sent twice. `driver.stats` counts packets, retries, failures and their reasons.
 - `simulator.py` - fake router + dispensers speaking the real protocol. `connect.py` - open the
   hardware or the simulator; on hardware, `Driver.connect()` reuses the dispensers the last
   discovery found if they all answer a ping (no reset), else discovers. `bartendro-hw discover`
@@ -46,6 +52,12 @@ pumping in a thread; listeners get status / pour events.
 `bartendro-web [--sim N] [--sim-view-only] [--dev] [--start-from FILE] [--access-log FILE] [--showcase] [--banner ...]
 [--no-uploads]`, port 8080. `templates/`, `static/` (style.css, app.js, led-font.js), `theme.py`
 (party colours -> CSS variables; logos in `<db dir>/uploads`).
+
+**Event log (`eventlog.py`, 2026-12-12)** - `bartendro-web` keeps `bartendro-events.log` next to
+the database: everything logged at INFO or above under `bartendro` (state changes, each pour with
+its packet and retry counts, discoveries, resets, errors with tracebacks); rotated at 500 KB, 3
+old files kept. Admin Log page: "Errors and events", newest first, an errors-only filter, and
+`/admin/events.log` downloads the whole log. For looking into a bot that misbehaved at a party.
 
 **Simulator page (`/sim`, 2026-10-31)** - only when the pumps are simulated (`--sim N`): the
 dispensers 3 wide (Kevin's bots are 3 x 5, `SIM_COLUMNS`) with their LEDs animated using the

@@ -86,6 +86,13 @@ wrong (`10 08 88` for id 0x10, framing errors on the Pi's UART), every time. One
 gives clean replies (`10 10 10`). The 1 MHz clock is the likely reason the relay can't keep up
 with both directions at once. Packet-mode traffic is half duplex and was fine (pings, versions).
 
+**Packet errors and retries.** `bartendro-hw commtest` (no motors) repeats pings, version and
+level reads. Desk baseline, 2 dispensers, 1 try each: pings fail ~0.25%, exchanges with a reply
+packet 3-8%, both directions (replies with CRC errors; the dispenser reporting our packet garbled).
+Turning the sync line off made no real difference. With the driver's 3 tries: 0 of 1200 failed
+(58 retries in 1258 packets, none needed a third try). Repeat in a full 15-pump bot: 15 dispensers
+on the shared lines may change the rate.
+
 The sync line is also clocked 8x slower than designed (dispenser LED animations run slower) - the
 old software had the same, so it is how these bots have always looked.
 

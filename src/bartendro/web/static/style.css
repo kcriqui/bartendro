@@ -162,6 +162,9 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 .grid td, .grid th { padding: 5px 6px; border-bottom: 1px solid #e5e5e5; vertical-align: middle; }
 .pump-buttons { white-space: nowrap; }
 .level-ok { color: var(--ok); } .level-low { color: var(--warn); } .level-out { color: var(--bad); }
+.events td { vertical-align: top; } .events .nowrap { white-space: nowrap; }
+.events .level-warning td { color: var(--warn); } .events .level-error td, .events .level-critical td { color: var(--bad); }
+.events pre { white-space: pre-wrap; font-size: .8em; margin: .3em 0 0; }
 select, input, textarea { font: inherit; color: var(--text); background: #fff; border: 1px solid #ccc;
                           border-radius: 4px; padding: 6px 8px; max-width: 100%; }
 input.short { width: 6em; }

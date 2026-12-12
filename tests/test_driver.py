@@ -1,6 +1,9 @@
+import logging
+
 import pytest
 
 from bartendro.cli import main
+from bartendro.hw import protocol as p
 from bartendro.hw.driver import TICKS_PER_ML, Driver, DriverError, OverCurrentError, pour_schedule
 from bartendro.hw.simulator import SimBus, SimDispenser
 
@@ -199,3 +202,74 @@ def test_sim_ignores_dispense_while_running(monkeypatch):
     assert d.dispense_ticks(0, 40)  # ACKed, but the firmware ignores it while running
     assert bus.ports[0].poured_ticks == 400
     d.stop(0)
+
+
+def flaky(monkeypatch, fail_every=2, reason="no ACK", rejected=False):
+    """Make every `fail_every`-th packet fail like a garbled relay would."""
+    real = Driver._send_once
+    calls = {"n": 0}
+
+    def send_once(self, i, body, ack_timeout=None):
+        calls["n"] += 1
+        if calls["n"] % fail_every == 0:
+            self.stats["exchanges"] += 1
+            self.stats[reason] += 1
+            return False, reason, rejected
+        return real(self, i, body, ack_timeout)
+    monkeypatch.setattr(Driver, "_send_once", send_once)
+    return calls
+
+
+def test_commtest_counts_failures(monkeypatch, capsys):
+    assert main(["--sim", "2", "commtest", "-n", "5"]) == 0
+    assert "0 of 30 commands failed" in capsys.readouterr().out
+
+    flaky(monkeypatch)
+    assert main(["--sim", "1", "commtest", "-n", "4"]) == 1  # 1 try each: half fail
+    out = capsys.readouterr().out
+    assert "6 of 12 commands failed" in out and "6  no ACK" in out
+    assert main(["--sim", "1", "commtest", "-n", "4", "--retries", "3"]) == 0  # retries hide them
+    assert "0 of 12 commands failed" in capsys.readouterr().out
+
+
+def test_retries_and_error_log(monkeypatch, caplog):
+    d = make(SimBus.with_dispensers(1))
+    flaky(monkeypatch, fail_every=2)
+    assert d.ping(0) and d.ping(0)  # one of the two fails once, then works
+    assert d.stats["retried"] == 1 and d.stats["failed"] == 0
+    assert d.get_liquid_level(0) >= 0
+    flaky(monkeypatch, fail_every=1)  # nothing gets through
+    with caplog.at_level(logging.DEBUG, logger="bartendro.hw.driver"):
+        assert not d.ping(0)
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "failed 3 time(s), last: no ACK" in errors[0].getMessage()
+    assert d.stats["failed"] == 1
+
+
+def test_start_commands_are_not_sent_twice(monkeypatch):
+    bus = SimBus.with_dispensers(1)
+    d = make(bus)
+    sent = []
+    real = Driver._send_once
+
+    def lose_first_ack(self, i, body, ack_timeout=None):
+        ok, reason, rejected = real(self, i, body, ack_timeout)  # the dispenser gets it
+        if body[1] in (p.TICK_SPEED_DISPENSE, p.TIME_DISPENSE):
+            sent.append(body[1])
+            if len(sent) == 1:
+                self.stats["no ACK"] += 1
+                return False, "no ACK", False  # ...but its ACK is lost
+        return ok, reason, rejected
+    monkeypatch.setattr(Driver, "_send_once", lose_first_ack)
+    assert d.dispense_ticks(0, 500)  # the motor runs, so it isn't resent
+    assert sent == [p.TICK_SPEED_DISPENSE]
+    sent.clear()
+    assert not d.dispense_time(0, 100)  # can't ask a timed run: not resent, reported failed
+    assert sent == [p.TIME_DISPENSE]
+
+
+def test_start_commands_are_resent_when_rejected_or_not_running(monkeypatch):
+    d = make(SimBus.with_dispensers(1))
+    flaky(monkeypatch, fail_every=1, reason="ACK crc fail", rejected=True)
+    assert not d.dispense_ticks(0, 50)  # rejected every time: 3 tries, then failed
+    assert d.stats["ACK crc fail"] == 3 and d.stats["failed"] == 1

@@ -35,6 +35,7 @@ DEFAULT_TICKS_PER_SECOND = 40  # pump speed at full speed: a guess until measure
 MIN_PULSE_TICKS = 6  # ~2 ml: smaller bursts aren't worth a stop and start
 NEARLY_LONGEST = 0.9  # pours at least this long (vs the longest) run in one go
 
+RETRIES = 3  # tries per command: ~4% of exchanges with a reply fail on the 15-port router
 RESUME_PING_TIMEOUT = 0.2  # s: an ACK takes a few ms; a dispenser in id mode never sends one
 DISCOVERY_RETRIES = 5  # the old code retried forever on garbled id replies
 
@@ -67,6 +68,10 @@ class Driver:
         self.status_led = status_led
         self.ports = ports
         self.state = state  # HwState: the last discovery, reused by connect()
+        self.timeout = DEFAULT_TIMEOUT  # s to wait for an ACK or a reply packet
+        self.retries = RETRIES  # tries for each command (see _exchange)
+        # exchanges sent, retries, commands that failed every try, and why tries failed
+        self.stats: collections.Counter = collections.Counter()
         self.dispensers: list[Dispenser] = []
         self.version = DISPENSER_DEFAULT_VERSION
         self.startup_log: list[str] = []
@@ -129,7 +134,7 @@ class Driver:
         # 0xFF ends the id phase: dispensers switch to packet mode.
         if self.dispensers:
             self.router.select(self.dispensers[0].port)
-        self.ser.timeout = DEFAULT_TIMEOUT
+        self.ser.timeout = self.timeout
         self.ser.write(b"\xff")
 
         self._handle_id_conflicts()
@@ -175,9 +180,10 @@ class Driver:
         self.dispensers = found
         self.ser.timeout = RESUME_PING_TIMEOUT
         try:
-            ok = all(self.ping(i) for i in range(len(found)))
+            # quiet: a dispenser that restarted (id mode) or was unplugged is expected here
+            ok = all(self._send(i, p.body32(d.id, p.PING, 0), quiet=True) for i, d in enumerate(found))
         finally:
-            self.ser.timeout = DEFAULT_TIMEOUT
+            self.ser.timeout = self.timeout
         if not ok:
             self.dispensers = []
             return False
@@ -213,7 +219,7 @@ class Driver:
         return self._send(i, p.body32(self._id(i), p.PING, 0))
 
     def start(self, i: int) -> bool:
-        return self._send(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, 255, 1))
+        return self._send(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, 255, 1))  # repeating is harmless
 
     def stop(self, i: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, 0))
@@ -222,77 +228,59 @@ class Driver:
         return self._send(i, p.body8(self._id(i), p.SET_MOTOR_DIRECTION, direction))
 
     def dispense_time(self, i: int, ms: int) -> bool:
-        return self._send(i, p.body32(self._id(i), p.TIME_DISPENSE, ms))
+        """Run the motor for `ms`. The firmware runs it in a busy loop and answers nothing until
+        it's done, so we can't ask whether a command with a lost ACK arrived: resent only when
+        the dispenser said it got our packet garbled (and so ignored it)."""
+        return self._send_start(i, p.body32(self._id(i), p.TIME_DISPENSE, ms), can_ask=False)
 
     def dispense_ticks(self, i: int, ticks: int, speed: int = FULL_SPEED) -> bool:
-        body = p.body16(self._id(i), p.TICK_SPEED_DISPENSE, ticks, speed)
-        if self._send(i, body):
-            return True
-        log.error("dispense command failed, retrying once")
-        return self._send(i, body)
+        """The firmware ignores a dispense while its motor runs, so after a lost ACK we ask:
+        running means it arrived; stopped means resend (a burst too short to still be running
+        by then would be poured twice - bursts are >= MIN_PULSE_TICKS, well over that)."""
+        return self._send_start(i, p.body16(self._id(i), p.TICK_SPEED_DISPENSE, ticks, speed))
 
     def is_dispensing(self, i: int) -> tuple[int, int]:
-        """(dispensing, over_current); (-1, -1) if the reply got lost (motor noise),
-        (1, 0) if the request itself failed - callers poll again."""
-        self.ser.timeout = 0.1
-        ok = self._send(i, p.body8(self._id(i), p.IS_DISPENSING, 0))
-        self.ser.timeout = DEFAULT_TIMEOUT
-        if ok:
-            ack, body = self._receive()
-            if ack == p.ACK_OK:
-                return body[2], body[3]
-            if ack == p.ACK_TIMEOUT:
-                return -1, -1
-        return 1, 0
+        """(dispensing, over_current); (-1, -1) if every try failed (motor noise, garbled relay):
+        callers poll again."""
+        body = self._request(i, p.body8(self._id(i), p.IS_DISPENSING, 0), ack_timeout=0.1)
+        return (body[2], body[3]) if body else (-1, -1)
 
     def update_liquid_levels(self) -> bool:
         return self._broadcast(p.body8(p.DEST_BROADCAST, p.UPDATE_LIQUID_LEVEL, 0))
 
     def get_liquid_level(self, i: int) -> int:
-        if self._send(i, p.body8(self._id(i), p.LIQUID_LEVEL, 0)):
-            ack, body = self._receive()
-            if ack == p.ACK_OK:
-                return _u16(body, 0)
-        return -1
+        body = self._request(i, p.body8(self._id(i), p.LIQUID_LEVEL, 0))
+        return _u16(body, 0) if body else -1
 
     def get_liquid_level_thresholds(self, i: int) -> tuple[int, int]:
-        if self._send(i, p.body8(self._id(i), p.GET_LIQUID_THRESHOLDS, 0)):
-            ack, body = self._receive()
-            if ack == p.ACK_OK:
-                return _u16(body, 0), _u16(body, 1)
-        return -1, -1
+        body = self._request(i, p.body8(self._id(i), p.GET_LIQUID_THRESHOLDS, 0))
+        return (_u16(body, 0), _u16(body, 1)) if body else (-1, -1)
 
     def set_liquid_level_thresholds(self, i: int, low: int, out: int) -> bool:
         return self._send(i, p.body16(self._id(i), p.SET_LIQUID_THRESHOLDS, low, out))
 
     def get_saved_tick_count(self, i: int) -> int:
-        if self._send(i, p.body8(self._id(i), p.SAVED_TICK_COUNT, 0)):
-            ack, body = self._receive()
-            if ack == p.ACK_OK:
-                return _u16(body, 0)
-        return -1
+        body = self._request(i, p.body8(self._id(i), p.SAVED_TICK_COUNT, 0))
+        return _u16(body, 0) if body else -1
 
     def flush_saved_tick_count(self) -> bool:
         return self._broadcast(p.body8(p.DEST_BROADCAST, p.FLUSH_SAVED_TICK_COUNT, 0))
 
     def get_version(self, i: int) -> int:
-        if self._send(i, p.body8(self._id(i), p.GET_VERSION, 0)):
-            self.ser.timeout = 0.1  # v2 firmware never answers
-            ack, body = self._receive(quiet=True)
-            self.ser.timeout = DEFAULT_TIMEOUT
-            if ack == p.ACK_OK:
-                return _u16(body, 0)
-        return -1
+        # v2 firmware never answers: quiet, and a short wait for the reply
+        body = self._request(i, p.body8(self._id(i), p.GET_VERSION, 0), reply_timeout=0.1, quiet=True)
+        return _u16(body, 0) if body else -1
 
     def comm_test(self) -> bool:
         self.router.sync(False)
-        return self._send(0, p.body8(self._id(0), p.COMM_TEST, 0))
+        return self._send(0, p.body8(self._id(0), p.COMM_TEST, 0), tries=1)
 
     def pattern_define(self, i: int, pattern: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.PATTERN_DEFINE, pattern))
 
     def pattern_add_segment(self, i: int, red: int, green: int, blue: int, steps: int) -> bool:
-        return self._send(i, p.body8(self._id(i), p.PATTERN_ADD_SEGMENT, red, green, blue, steps))
+        # not repeated: a segment that arrived twice would be added twice
+        return self._send(i, p.body8(self._id(i), p.PATTERN_ADD_SEGMENT, red, green, blue, steps), tries=1)
 
     def pattern_finish(self, i: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.PATTERN_FINISH, 0))
@@ -300,7 +288,10 @@ class Driver:
     # LEDs: broadcast with the sync line low, then raise it so all start together.
     def _led(self, ptype: int, resync: bool = True) -> bool:
         self.router.sync(False)
+        # Broadcasts get no ACK: send twice, as ~1% of packets reach the dispensers garbled.
         ok = self._broadcast(p.body8(p.DEST_BROADCAST, ptype, 0))
+        time.sleep(0.005)
+        ok = self._broadcast(p.body8(p.DEST_BROADCAST, ptype, 0)) and ok
         if resync:
             time.sleep(0.01)
             self.router.sync(True)
@@ -422,24 +413,99 @@ class Driver:
         frame = p.encode(body)
         return self.ser.write(frame) == len(frame)
 
-    def _send(self, i: int, body: bytes) -> bool:
-        """Send to dispenser index i and wait for its ACK."""
+    def _send(self, i: int, body: bytes, tries: int | None = None, quiet: bool = False) -> bool:
+        """Send to dispenser index i and wait for its ACK; up to `tries` times (default
+        self.retries). Only for commands that are harmless to repeat - see _send_start."""
+        return self._exchange(i, body, reply=False, tries=tries, quiet=quiet) is not None
+
+    def _request(self, i: int, body: bytes, tries: int | None = None, quiet: bool = False,
+                 ack_timeout: float | None = None, reply_timeout: float | None = None) -> bytes:
+        """Send a query and return the dispenser's reply body (b"" if every try failed)."""
+        return self._exchange(i, body, reply=True, tries=tries, quiet=quiet,
+                              ack_timeout=ack_timeout, reply_timeout=reply_timeout) or b""
+
+    def _exchange(self, i: int, body: bytes, reply: bool, tries: int | None, quiet: bool,
+                  ack_timeout: float | None = None, reply_timeout: float | None = None) -> bytes | None:
+        """One command (and its reply), retried. The router relays bit by bit and garbles a few
+        percent of packets (seen 2026-12-12), so single failures are routine: each try's failure
+        is logged at DEBUG, only running out of tries at ERROR. None if every try failed."""
+        tries = tries or self.retries
+        reason = ""
+        for attempt in range(tries):
+            if attempt:
+                self.stats["retried"] += 1
+            ok, reason, _rejected = self._send_once(i, body, ack_timeout)
+            if ok and not reply:
+                return b""
+            if ok:
+                if reply_timeout is not None:
+                    self.ser.timeout = reply_timeout
+                try:
+                    ack, data = self._receive(quiet=True)
+                finally:
+                    self.ser.timeout = self.timeout
+                if ack == p.ACK_OK:
+                    return data
+                reason = f"reply {p.ACK_NAMES[ack]}"
+                self.stats[reason] += 1
+            log.debug("dispenser #%d, packet type %d, try %d/%d: %s", i + 1, body[1], attempt + 1,
+                      tries, reason)
+        self.stats["failed"] += 1
+        log.log(logging.DEBUG if quiet else logging.ERROR,
+                "dispenser #%d: packet type %d failed %d time(s), last: %s", i + 1, body[1], tries, reason)
+        return None
+
+    def _send_start(self, i: int, body: bytes, can_ask: bool = True) -> bool:
+        """Send a command that starts the motor. Resent only when it surely didn't run: the
+        dispenser said our packet arrived garbled, or (`can_ask`) it says its motor isn't running."""
+        reason = ""
+        for attempt in range(self.retries):
+            if attempt:
+                self.stats["retried"] += 1
+            ok, reason, rejected = self._send_once(i, body)
+            if ok:
+                return True
+            if not rejected:
+                if not can_ask:
+                    break  # it may be running: don't risk running it twice
+                dispensing, _ = self.is_dispensing(i)
+                if dispensing == 1:
+                    log.info("dispenser #%d: ACK lost (%s) but the motor runs: command arrived", i + 1, reason)
+                    return True
+                if dispensing < 0:
+                    break  # can't tell
+            log.debug("dispenser #%d, start command try %d/%d: %s", i + 1, attempt + 1, self.retries, reason)
+        self.stats["failed"] += 1
+        log.error("dispenser #%d: start command (packet type %d) failed, last: %s", i + 1, body[1], reason)
+        return False
+
+    def _send_once(self, i: int, body: bytes, ack_timeout: float | None = None) -> tuple[bool, str, bool]:
+        """Send to dispenser index i and wait for its ACK: (ok, failure reason, rejected).
+        `rejected`: the dispenser answered that our packet arrived garbled, so it ignored it."""
+        self.stats["exchanges"] += 1
         self.router.select(self.dispensers[i].port)
         self.ser.reset_input_buffer()
         self.ser.reset_output_buffer()
         frame = p.encode(body)
-        what = f"dispenser #{i + 1}, packet type {body[1]}"
         if self.ser.write(frame) != len(frame):
-            log.error("send timeout (%s)", what)
-            return False
-        ch = self.ser.read(1)
-        if len(ch) < 1:
-            log.error("no ACK (%s)", what)
-            return False
-        if ch[0] != p.ACK_OK:
-            log.error("ACK %s (%s)", p.ACK_NAMES.get(ch[0], f"invalid code {ch[0]}"), what)
-            return False
-        return True
+            reason, rejected = "send timeout", False
+        else:
+            if ack_timeout is not None:
+                self.ser.timeout = ack_timeout
+            try:
+                ch = self.ser.read(1)
+            finally:
+                self.ser.timeout = self.timeout
+            if len(ch) < 1:
+                reason, rejected = "no ACK", False
+            elif ch[0] == p.ACK_OK:
+                return True, "", False
+            else:
+                reason = f"ACK {p.ACK_NAMES.get(ch[0], 'invalid code')}"
+                rejected = ch[0] in (p.ACK_CRC_FAIL, p.ACK_INVALID, p.ACK_INVALID_HEADER,
+                                     p.ACK_HEADER_IN_PACKET)
+        self.stats[reason] += 1
+        return False, reason, rejected
 
     def _receive(self, quiet: bool = False) -> tuple[int, bytes]:
         """Read one packet from the selected dispenser and ACK it."""

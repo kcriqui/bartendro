@@ -5,6 +5,7 @@ Examples (on the Pi):
     bartendro-hw flash
     bartendro-hw pour 3 30          # 30 ml from dispenser #3
     bartendro-hw level
+    bartendro-hw commtest           # count failed exchanges (no motors)
     bartendro-hw --sim 15 discover  # no hardware needed
     bartendro-hw --ports 3 discover # mini-router (3 ports)
 Dispenser numbers are 1-based, in the order they were found (normally port order).
@@ -135,6 +136,41 @@ def cmd_info(driver, args) -> int:
     return 0
 
 
+def cmd_commtest(driver, args) -> int:
+    """Repeat real exchanges (no motors) and count failures: ping = packet + ACK; version and
+    level = packet + ACK + a reply packet. --retries 1 (default) measures the raw link; with the
+    driver's normal retries it shows what the app sees."""
+    targets = [_index(driver, args.dispenser)] if args.dispenser else range(driver.count())
+    if not targets:
+        print("no dispensers")
+        return 1
+    driver.timeout = driver.ser.timeout = args.timeout
+    driver.retries = args.retries
+    tests = {"ping": lambda i: driver.ping(i),
+             "version": lambda i: driver.get_version(i) >= 0,
+             "level": lambda i: driver.get_liquid_level(i) >= 0}
+    driver.stats.clear()
+    total = failed = 0
+    t0 = time.monotonic()
+    for i in targets:
+        line = []
+        for name, test in tests.items():
+            bad = sum(1 for _ in range(args.count) if not test(i))
+            total += args.count
+            failed += bad
+            line.append(f"{name} {bad}/{args.count} failed")
+        print(f"  #{i + 1:<3} id {driver.dispensers[i].id:3d}  " + ", ".join(line))
+    secs = time.monotonic() - t0
+    st = driver.stats
+    print(f"{failed} of {total} commands failed ({100 * failed / total:.1f}%) in {secs:.0f} s, "
+          f"{args.retries} tr{'y' if args.retries == 1 else 'ies'} each; "
+          f"{st['exchanges']} packets sent, {st['retried']} retries")
+    for kind, n in st.most_common():
+        if kind not in ("exchanges", "retried", "failed"):
+            print(f"  {n:5d}  {kind}")
+    return 0 if failed == 0 else 1
+
+
 def cmd_status_led(driver, args) -> int:
     if not driver.status_led:
         print("status LED not available (gpiozero missing or no GPIO)")
@@ -186,6 +222,14 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("info", help="firmware version, tick count, level thresholds")
     s.add_argument("dispenser", type=int, nargs="?")
     s.set_defaults(fn=cmd_info)
+
+    s = sub.add_parser("commtest", help="repeat pings, version and level reads; count failures (no motors)")
+    s.add_argument("dispenser", type=int, nargs="?")
+    s.add_argument("-n", "--count", type=int, default=200, help="exchanges of each kind per dispenser")
+    s.add_argument("--timeout", type=float, default=0.3, help="s to wait for an ACK or reply (default 0.3)")
+    s.add_argument("--retries", type=int, default=1, metavar="N",
+                   help="tries per command: 1 (default) = the raw link; 3 = what the app does")
+    s.set_defaults(fn=cmd_commtest)
 
     s = sub.add_parser("status-led", help="set the case status LED")
     s.add_argument("color", choices=["red", "green", "blue", "white", "off"])

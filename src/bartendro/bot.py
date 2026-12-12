@@ -363,11 +363,14 @@ class Bot:
             mixing = {"mixing": options.get(s, "pour_mixing"), "pulses": options.get(s, "pour_pulses"),
                       "ticks_per_second": options.get(s, "pump_ticks_per_second")}
         t0 = time.monotonic()
+        before = dict(getattr(self.driver, "stats", {}))
         self.driver.pour_ml({n - 1: ml for n, ml in pumps.items()}, always_fast=fast, ticks_per_ml=cal,
                             **mixing)
-        log.info("poured %s: %s in %.1f s", plan.name,
+        after = getattr(self.driver, "stats", {})
+        packets, retried = (after.get(k, 0) - before.get(k, 0) for k in ("exchanges", "retried"))
+        log.info("poured %s: %s in %.1f s (%d packets, %d retried)", plan.name,
                  ", ".join(f"#{n} {ml:.1f} ml" for n, ml in sorted(pumps.items())),
-                 time.monotonic() - t0)
+                 time.monotonic() - t0, packets, retried)
 
     def _pour(self, plan: Plan, shot_ingredient: int | None = None, test: bool = False) -> None:
         self.current = plan
