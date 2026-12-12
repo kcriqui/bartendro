@@ -351,9 +351,11 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                 Ingredient.manual | Ingredient.on_hand | Ingredient.id.in_(hand_ids))
                 .order_by(func.lower(Ingredient.name))).all()
             all_ingredients = s.scalars(select(Ingredient).order_by(func.lower(Ingredient.name))).all()
+            speeds = {d.number: sorted(((int(k), v) for k, v in json.loads(d.speeds).items()), reverse=True)
+                      for d in rows if d.speeds}
             return page(request, "admin/dispensers.html", rows=rows, ingredients=ingredients,
                         n_makeable=n_makeable, away=away, by_hand=by_hand, makes=makes,
-                        all_ingredients=all_ingredients)
+                        all_ingredients=all_ingredients, speeds=speeds)
 
     @app.post("/admin/on-hand")
     async def save_on_hand(request: Request):

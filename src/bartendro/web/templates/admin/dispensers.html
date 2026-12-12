@@ -27,9 +27,12 @@
       <button type="button" class="btn small" data-post="/api/dispenser/{{ d.number }}/run" data-body='{"ms": 2000}'>Prime</button>
       <button type="button" class="btn small go" data-post="/api/dispenser/{{ d.number }}/test">Test {{ amount(opts.test_dispense_ml) }}</button>
       <button type="button" class="btn small plain" data-post="/api/dispenser/{{ d.number }}/clean"
-              data-confirm="Clean pump #{{ d.number }}? Take its hose out of the bottle and put it in cleaning solution first - the pump runs for 10 s.">Clean</button>
+              data-confirm="Clean pump #{{ d.number }}? Take its hose out of the bottle and put it in cleaning solution first - the pump runs for about 12 s{% if opts.calibrate_when_cleaning %} and measures its speed{% endif %}.">Clean</button>
     </div>
     <label class="muted">ticks/ml <input class="pump-cal short" inputmode="decimal" value="{{ d.ticks_per_ml or '' }}" placeholder="2.78"></label>
+    <span class="muted pump-speed">{% if speeds.get(d.number) %}speed {% for k, v in speeds[d.number] %}{{ v }}{% if not loop.last %} / {% endif %}{% endfor %}
+      ticks/s at {% for k, v in speeds[d.number] %}{{ k }}{% if not loop.last %} / {% endif %}{% endfor %}
+      (measured {{ d.speeds_at.strftime("%Y-%m-%d") if d.speeds_at else "" }}){% else %}speed not measured yet: clean it{% endif %}</span>
   </div>
   {% endfor %}
 </div>

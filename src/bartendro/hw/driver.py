@@ -29,11 +29,30 @@ SLOW_DISPENSE_THRESHOLD = 20  # ml: smaller amounts are poured at half speed
 MAX_DISPENSE_ML = 1000
 
 # Mixing (new): spreading the shorter pours over the longest one. See pour_schedule().
-MIXING = ("pulsed", "together", "off")
+MIXING = ("matched", "pulsed", "together", "off")
 DEFAULT_PULSES = 6
-DEFAULT_TICKS_PER_SECOND = 40  # pump speed at full speed: a guess until measured on a real bot
+DEFAULT_TICKS_PER_SECOND = 27  # pump speed at full speed: 26-29 measured dry on a real bot (2026-12-12)
 MIN_PULSE_TICKS = 6  # ~2 ml: smaller bursts aren't worth a stop and start
 NEARLY_LONGEST = 0.9  # pours at least this long (vs the longest) run in one go
+
+# Pump speed vs PWM duty, as a fraction of full speed, for pumps whose own speed hasn't been
+# measured yet (2026-12-12: measure_speeds, two pumps dry, 3 runs each, every point within ~5%;
+# the pumps differed by ~10%). A gear motor isn't linear: below ~112 it stops, and 112 stalled
+# even after a kick start, so "matched" pours use MIN_SPEED and up. Volumes don't depend on this
+# (a pump stops at its tick count); timing does.
+SPEED_CURVE = ((128, 0.38), (160, 0.55), (192, 0.66), (255, 1.0))
+MIN_SPEED = 128
+KICK_BELOW = FULL_SPEED  # slower bursts start at full speed for KICK_SECONDS, then drop: gear
+#                          motors stick (pump #1 didn't start at 192 from rest, 2026-12-12)
+KICK_SECONDS = 0.2
+KICK_LATE = 0.5  # s past due: skip the slow-down (the burst might have finished by then)
+
+# Speed calibration while cleaning (measure_speeds): each pump runs CAL_STEP_SECONDS at each speed.
+CAL_SPEEDS = (255, 192, 160, 128)
+CAL_STEP_SECONDS = 3.0
+KICK_MIN_TICKS = 30  # a burst must outlast the kick by far: a speed change after the burst has
+#                      finished would start the motor with no tick target (it would run on).
+#                      Shorter slow bursts run at full speed instead (< 1.5 s; unkicked they may not start)
 
 RETRIES = 3  # tries per command: ~4% of exchanges with a reply fail on the 15-port router
 RESUME_PING_TIMEOUT = 0.2  # s: an ACK takes a few ms; a dispenser in id mode never sends one
@@ -224,6 +243,11 @@ class Driver:
     def stop(self, i: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, 0))
 
+    def set_motor_speed(self, i: int, speed: int) -> bool:
+        """Change a running pump's speed. A tick dispense keeps its target; but a stopped pump
+        would start and run on with no target, so only call this on a pump that's dispensing."""
+        return self._send(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, speed, 1))
+
     def set_motor_direction(self, i: int, direction: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.SET_MOTOR_DIRECTION, direction))
 
@@ -242,7 +266,8 @@ class Driver:
     def is_dispensing(self, i: int) -> tuple[int, int]:
         """(dispensing, over_current); (-1, -1) if every try failed (motor noise, garbled relay):
         callers poll again."""
-        body = self._request(i, p.body8(self._id(i), p.IS_DISPENSING, 0), ack_timeout=0.1)
+        body = self._request(i, p.body8(self._id(i), p.IS_DISPENSING, 0), ack_timeout=0.1,
+                             reply_timeout=0.1)  # a lost reply mustn't hold up the pour loop
         return (body[2], body[3]) if body else (-1, -1)
 
     def update_liquid_levels(self) -> bool:
@@ -321,23 +346,31 @@ class Driver:
     def pour_ml(self, amounts: dict[int, float], always_fast: bool = False, poll: float = 0.1,
                 timeout: float = 120.0, ticks_per_ml: dict[int, float] | None = None,
                 mixing: str = "off", pulses: int = DEFAULT_PULSES,
-                ticks_per_second: float = DEFAULT_TICKS_PER_SECOND) -> None:
+                ticks_per_second: float = DEFAULT_TICKS_PER_SECOND, max_speed: int = FULL_SPEED,
+                rates: dict[int, dict[int, float]] | None = None) -> None:
         """Pour {dispenser index: ml} and wait until all pumps stop.
         Speeds as in mixer._dispense_recipe: amounts under 20 ml go at half speed.
         `ticks_per_ml` overrides the calibration per dispenser index (default TICKS_PER_ML).
         `mixing` (new; the old app always started every pump at once, "off"): "together" starts
         the shorter pours late so every pump finishes with the longest one; "pulsed" splits them
         into up to `pulses` bursts spread over the longest one's run, so the glass fills in
-        proportion. Timing uses `ticks_per_second`, the pumps' speed at full speed."""
+        proportion; "matched" runs every pump at once, each at the speed that makes it finish
+        with the longest (no half-speed rule). Timing uses `ticks_per_second`, the pumps' speed at
+        full speed, or a pump's own measured curve in `rates` ({index: {duty: ticks/s}}, from
+        measure_speeds). `max_speed` caps every pump's PWM duty (less splashing)."""
+        max_speed = max(MIN_SPEED, min(FULL_SPEED, int(max_speed)))
         for ml in amounts.values():
             if ml and not 0 < ml <= MAX_DISPENSE_ML:
                 raise DriverError(f"refusing to pour {ml} ml (limit {MAX_DISPENSE_ML})")
         jobs = {}
         for i, ml in amounts.items():
             if ml:
-                speed = HALF_SPEED if ml < SLOW_DISPENSE_THRESHOLD and not always_fast else FULL_SPEED
+                slow = mixing != "matched" and ml < SLOW_DISPENSE_THRESHOLD and not always_fast
+                speed = min(HALF_SPEED if slow else FULL_SPEED, max_speed)
                 jobs[i] = (int(ml * (ticks_per_ml or {}).get(i, TICKS_PER_ML)), speed)
-        pending = pour_schedule(jobs, mixing, pulses, ticks_per_second)
+        pending = pour_schedule(jobs, mixing, pulses, ticks_per_second, rates)
+        kicks: list[tuple[float, int, int]] = []  # (when, index, speed): drop from the kick start
+        kicked: set[int] = set()  # pumps sent a speed change: stopped explicitly at the end
         # The simulator runs its pumps faster in tests; follow its clock (1 on real hardware).
         scale = getattr(self.ser, "time_scale", 1.0)
 
@@ -351,6 +384,16 @@ class Driver:
                 if time.monotonic() > deadline:
                     raise DriverError("pour did not finish in time; pumps stopped")
                 now = (time.monotonic() - start) * scale
+                for kick in [k for k in kicks if k[0] <= now]:
+                    kicks.remove(kick)
+                    at, i, speed = kick
+                    if now - at > KICK_LATE:  # the loop was held up: the burst may be over
+                        log.warning("dispenser #%d: too late to slow down; it runs at full speed", i + 1)
+                        continue
+                    kicked.add(i)
+                    if i in running and not self.set_motor_speed(i, speed):
+                        log.warning("dispenser #%d: slowing to speed %d failed; it runs on at full speed",
+                                    i + 1, speed)
                 # Send the bursts that are due. A pump's next burst waits for its last one to
                 # finish: the firmware ignores (but ACKs) a dispense while the motor is running.
                 waiting: set[int] = set()
@@ -363,8 +406,13 @@ class Driver:
                     if i not in active:
                         active.append(i)  # before sending: the command may arrive even if its ACK is lost
                         self.set_motor_direction(i, p.MOTOR_DIRECTION_FORWARD)
-                    if not self.dispense_ticks(i, ticks, speed):
+                    if speed < KICK_BELOW and ticks < KICK_MIN_TICKS:
+                        speed = FULL_SPEED
+                    kick = speed < KICK_BELOW
+                    if not self.dispense_ticks(i, ticks, FULL_SPEED if kick else speed):
                         raise DriverError(f"dispense of {ticks} ticks at speed {speed} on dispenser #{i + 1} failed")
+                    if kick:
+                        kicks.append((now + KICK_SECONDS, i, speed))  # pump seconds, like `now`
                     running.add(i)
                     waiting.add(i)
                     time.sleep(0.01)
@@ -381,7 +429,7 @@ class Driver:
                     if dispensing == 0:
                         running.discard(i)
                 if pending or running:
-                    due = min((at for at, *_ in pending), default=now + poll * scale)
+                    due = min((at for at, *_ in pending + kicks), default=now + poll * scale)
                     time.sleep(max(0.0, min(poll, (due - now) / scale)))
         except BaseException:
             # Changed from mixer._dispense_recipe, which left the other pumps running when one
@@ -389,6 +437,9 @@ class Driver:
             # has already stopped itself and ignores commands until reset.
             self._stop_quietly(j for j in active if j != stalled)
             raise
+        # A speed change that reached a pump just after its burst ended would start it with no
+        # tick target (and is_dispensing would say it's stopped): make sure.
+        self._stop_quietly(sorted(kicked))
 
     # ---------------------------------------------------------------- private
 
@@ -397,6 +448,64 @@ class Driver:
             return self.dispensers[i].id
         except IndexError:
             raise DriverError(f"no dispenser #{i + 1} (found {self.count()})") from None
+
+    def measure_speeds(self, indexes: list[int], speeds: tuple[int, ...] = CAL_SPEEDS,
+                       seconds: float = CAL_STEP_SECONDS, stagger: float = 0.05) -> dict[int, dict[int, float]]:
+        """Time every pump in `indexes` at each PWM duty in `speeds` (all pumps at once, one speed
+        after another; each runs about `seconds`): {index: {duty: ticks per second}}. A duty a
+        pump didn't finish (stalled, or a slow-down that came too late) is left out. Runs below
+        full speed start with a kick, like pours; the kick's ticks are estimated from the pump's
+        full-speed rate and left out of the timing. Raises OverCurrentError on a stall."""
+        scale = getattr(self.ser, "time_scale", 1.0)
+        found: dict[int, dict[int, float]] = {i: {} for i in indexes}
+        try:
+            for speed in speeds:
+                kick = speed < FULL_SPEED
+                started: dict[int, float] = {}
+                ticks: dict[int, int] = {}
+                for i in indexes:
+                    rate = found[i].get(FULL_SPEED, DEFAULT_TICKS_PER_SECOND) * speed_fraction(speed)
+                    ticks[i] = max(KICK_MIN_TICKS, round(rate * seconds))
+                    self.set_motor_direction(i, p.MOTOR_DIRECTION_FORWARD)
+                    if self.dispense_ticks(i, ticks[i], FULL_SPEED if kick else speed):
+                        started[i] = time.monotonic()
+                    time.sleep(stagger)
+                running = dict(started)
+                if kick:
+                    for i, t in started.items():
+                        time.sleep(max(0.0, t + KICK_SECONDS / scale - time.monotonic()))
+                        if (time.monotonic() - t) * scale > KICK_SECONDS + KICK_LATE or not self.set_motor_speed(i, speed):
+                            running.pop(i)  # ran (or may run) at full speed: no measurement
+                seen: dict[int, float] = {}  # last time each was still running
+                deadline = time.monotonic() + (seconds * 4 + 5) / scale
+                waiting = set(started)
+                while waiting and time.monotonic() < deadline:
+                    for i in sorted(waiting):
+                        asked = time.monotonic()
+                        dispensing, over = self.is_dispensing(i)
+                        if over == 1:
+                            raise OverCurrentError(f"pump #{i + 1} stalled (over current) at speed {speed}")
+                        if dispensing == 1:
+                            seen[i] = asked
+                        elif dispensing == 0:
+                            waiting.discard(i)
+                            if i in running:
+                                end = (seen.get(i, asked) + asked) / 2  # between the last two polls
+                                secs = (end - running[i]) * scale
+                                done = ticks[i]
+                                if kick:
+                                    full = found[i].get(FULL_SPEED, DEFAULT_TICKS_PER_SECOND)
+                                    done -= full * KICK_SECONDS
+                                    secs -= KICK_SECONDS
+                                if secs > 0 and done > 0:
+                                    found[i][speed] = round(done / secs, 1)
+                    time.sleep(0.02)
+                for i in waiting:
+                    log.warning("pump #%d didn't finish %d ticks at speed %d in time", i + 1, ticks[i], speed)
+                    self._stop_quietly([i])
+        finally:
+            self._stop_quietly(indexes)  # a late slow-down would leave a pump running with no target
+        return found
 
     def _stop_quietly(self, indexes) -> None:
         """Stop pumps during error handling without hiding the original error."""
@@ -531,17 +640,24 @@ def _u16(body: bytes, n: int) -> int:
 
 
 def pour_schedule(jobs: dict[int, tuple[int, int]], mixing: str = "off", pulses: int = DEFAULT_PULSES,
-                  ticks_per_second: float = DEFAULT_TICKS_PER_SECOND) -> list[tuple[float, int, int, int]]:
+                  ticks_per_second: float = DEFAULT_TICKS_PER_SECOND,
+                  rates: dict[int, dict[int, float]] | None = None) -> list[tuple[float, int, int, int]]:
     """Plan a pour: {index: (ticks, speed)} -> [(start second, index, ticks, speed)] in start order.
+    "matched": the longest runs at its given speed (the cap); every other pump at the speed (from
+    SPEED_CURVE, MIN_SPEED and up) that makes it finish at the same time - one that would need to
+    go slower than MIN_SPEED runs at MIN_SPEED and starts late.
     "off": everything at once (the old app; the shortest pours finish first, so the top of the
     glass is the longest pour - usually the strong part). "together": each pour starts late so it
     ends with the longest. "pulsed": each shorter pour is split into up to `pulses` bursts of at
     least MIN_PULSE_TICKS, one at the start of each equal slice of the longest pour's run."""
     if mixing not in MIXING:
         raise DriverError(f"mixing must be one of {', '.join(MIXING)}, not {mixing!r}")
-    rate = max(float(ticks_per_second), 1.0)
-    seconds = {i: ticks / (rate * speed / FULL_SPEED) for i, (ticks, speed) in jobs.items()}
+    full = max(float(ticks_per_second), 1.0)
+    rate = lambda i, speed: pump_rate((rates or {}).get(i), speed, full)
+    seconds = {i: ticks / rate(i, speed) for i, (ticks, speed) in jobs.items()}
     longest = max(seconds.values(), default=0.0)
+    if mixing == "matched":
+        return _matched(jobs, longest, rate)
     plan = []
     for i, (ticks, speed) in jobs.items():
         if mixing == "together":
@@ -553,4 +669,46 @@ def pour_schedule(jobs: dict[int, tuple[int, int]], mixing: str = "off", pulses:
         each = ticks // n  # the last burst also takes the remainder
         plan.extend((k * longest / n, i, each + (ticks - each * n if k == n - 1 else 0), speed)
                     for k in range(n))
+    return sorted(plan)
+
+
+def speed_fraction(speed: int) -> float:
+    """A PWM duty's pump speed as a fraction of full speed (SPEED_CURVE, linear in between;
+    below the curve, in proportion - only for timing the old half-speed rule at low caps)."""
+    lo_speed, lo_frac = SPEED_CURVE[0]
+    if speed <= lo_speed:
+        return max(speed, 1) / lo_speed * lo_frac
+    for hi_speed, hi_frac in SPEED_CURVE[1:]:
+        if speed <= hi_speed:
+            return lo_frac + (hi_frac - lo_frac) * (speed - lo_speed) / (hi_speed - lo_speed)
+        lo_speed, lo_frac = hi_speed, hi_frac
+    return 1.0
+
+
+def pump_rate(curve: dict[int, float] | None, speed: int, ticks_per_second: float) -> float:
+    """Ticks per second at a PWM duty: from the pump's measured curve ({duty: ticks/s}, linear in
+    between, in proportion below it, flat above it) if it has two points or more, else from
+    SPEED_CURVE and `ticks_per_second` (full speed)."""
+    points = sorted((int(d), r) for d, r in (curve or {}).items() if r and r > 0)
+    if len(points) < 2:
+        return max(ticks_per_second * speed_fraction(speed), 0.01)
+    lo_speed, lo_rate = points[0]
+    if speed <= lo_speed:
+        return max(lo_rate * max(speed, 1) / lo_speed, 0.01)
+    for hi_speed, hi_rate in points[1:]:
+        if speed <= hi_speed:
+            return lo_rate + (hi_rate - lo_rate) * (speed - lo_speed) / (hi_speed - lo_speed)
+        lo_speed, lo_rate = hi_speed, hi_rate
+    return lo_rate
+
+
+def _matched(jobs: dict[int, tuple[int, int]], longest: float, rate) -> list[tuple[float, int, int, int]]:
+    plan = []
+    for i, (ticks, cap) in jobs.items():
+        need = ticks / longest if longest else 0.0
+        # the slowest duty from MIN_SPEED up to the cap that keeps up (measured curves can be
+        # lumpy: a pump may run as fast at 192 as at 255)
+        speed = next((d for d in range(MIN_SPEED, cap + 1) if rate(i, d) >= need), cap)
+        speed = max(MIN_SPEED, min(cap, speed))
+        plan.append((max(0.0, longest - ticks / rate(i, speed)), i, ticks, speed))
     return sorted(plan)

@@ -29,15 +29,22 @@ DEFAULTS: dict[str, bool | int | str] = {
     "use_shotbot_ui": False,
     "show_feeling_lucky": False,
     "turbo_mode": False,
-    # New: how a drink's pumps share the pour (hw.driver.pour_schedule). "pulsed": the shorter
-    # pours in bursts spread over the longest; "together": they start late and all end together;
-    # "off": all start at once (the old app - the top of the glass is the longest pour).
-    "pour_mixing": "pulsed",
+    # New: how a drink's pumps share the pour (hw.driver.pour_schedule). "matched": every pump
+    # starts at once, each at the speed that makes it finish with the longest; "pulsed": the
+    # shorter pours in bursts spread over the longest; "together": they start late and all end
+    # together; "off": all start at once (the old app - the top of the glass is the longest pour).
+    "pour_mixing": "matched",
     "pour_pulses": 6,
-    "pump_ticks_per_second": 40,  # pump speed at full speed, for timing the above; measure it
+    "pump_ticks_per_second": 27,  # unmeasured pumps' speed at full speed, for timing (26-29 dry)
+    # New: the fastest a pump runs for drinks and shots (PWM duty 128-255; priming and cleaning
+    # always run at full speed). The old app ran at 255, which splashes.
+    "pump_max_speed": 192,
+    # New: time every pump at a few speeds while cleaning, for matched pours (Admin > Dispensers
+    # shows the result). Off: cleaning is the old 10 s at full speed.
+    "calibrate_when_cleaning": True,
 }
 
-CHOICES: dict[str, tuple[str, ...]] = {"pour_mixing": ("pulsed", "together", "off")}
+CHOICES: dict[str, tuple[str, ...]] = {"pour_mixing": ("matched", "pulsed", "together", "off")}
 
 
 def parse(key: str, text: str) -> bool | int | str:

@@ -485,7 +485,7 @@ def test_robots_txt(env):
 def test_pour_mixing_option(env):
     client, _b, _, sessions = env
     page = client.get("/admin/options").text
-    assert '<select name="pour_mixing">' in page and "<option selected>pulsed</option>" in page
+    assert '<select name="pour_mixing">' in page and "<option selected>matched</option>" in page
     client.post("/admin/options", data={"pour_mixing": "together", "pour_pulses": "4"})
     client.post("/admin/options", data={"pour_mixing": "shaken"})  # not a choice: kept as it was
     with sessions() as s:

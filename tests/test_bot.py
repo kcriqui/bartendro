@@ -1,3 +1,4 @@
+import json
 import threading
 from pathlib import Path
 
@@ -320,8 +321,8 @@ def test_run_pump_and_clean(sessions, monkeypatch):
     b.run_pump(5, 1, reverse=True)
     assert bus.ports[4].direction == p.MOTOR_DIRECTION_FORWARD  # set back after running in reverse
     started = []
-    real_start = b.driver.start
-    monkeypatch.setattr(b.driver, "start", lambda i: started.append(i) or real_start(i))
+    real_measure = b.driver.measure_speeds
+    monkeypatch.setattr(b.driver, "measure_speeds", lambda pumps: started.extend(pumps) or real_measure(pumps))
     b.clean("left")
     assert started == bot_mod.CLEAN_LEFT
     assert not any(x.dispensing for x in bus.ports.values())
@@ -332,8 +333,8 @@ def test_small_bot_cleans_all_pumps(sessions, monkeypatch):
     bus = SimBus.with_dispensers(3)
     b, _ = make_bot(sessions, bus)
     started = []
-    real_start = b.driver.start
-    monkeypatch.setattr(b.driver, "start", lambda i: started.append(i) or real_start(i))
+    real_measure = b.driver.measure_speeds
+    monkeypatch.setattr(b.driver, "measure_speeds", lambda pumps: started.extend(pumps) or real_measure(pumps))
     b.clean("left")  # no left/right on a 3-pump bot
     assert started == [0, 1, 2]
     assert b.dispenser_count == 3
@@ -344,11 +345,44 @@ def test_small_bot_cleans_all_pumps(sessions, monkeypatch):
 def test_clean_one_pump(sessions, monkeypatch):
     b, bus = make_bot(sessions)
     started = []
-    real_start = b.driver.start
-    monkeypatch.setattr(b.driver, "start", lambda i: started.append(i) or real_start(i))
+    real_measure = b.driver.measure_speeds
+    monkeypatch.setattr(b.driver, "measure_speeds", lambda pumps: started.extend(pumps) or real_measure(pumps))
     b.clean_pump(7)
     assert started == [6]
     assert not any(x.dispensing for x in bus.ports.values())
     assert b.state is State.READY
     with pytest.raises(CantPourError, match="no dispenser #16"):
         b.clean_pump(16)
+
+
+def test_cleaning_measures_and_stores_pump_speeds(sessions, monkeypatch):
+    b, _bus = make_bot(sessions)
+    runs = iter([{6: {255: 20.0, 128: 8.0}}, {6: {255: 30.0, 128: 8.4}}])
+    monkeypatch.setattr(b.driver, "measure_speeds", lambda pumps: next(runs))
+    b.clean_pump(7)
+    with sessions() as s:
+        d = s.get(Dispenser, 7)
+        assert json.loads(d.speeds) == {"255": 20.0, "128": 8.0} and d.speeds_at is not None
+    b.clean_pump(7)
+    with sessions() as s:
+        assert json.loads(s.get(Dispenser, 7).speeds) == {"255": 25.0, "128": 8.2}  # blended
+    sent = {}
+    monkeypatch.setattr(b.driver, "pour_ml", lambda amounts, **kw: sent.update(kw))
+    with sessions() as s:
+        s.get(Dispenser, 7).ingredient_id = s.scalar(select(Ingredient.id).where(~Ingredient.manual))
+        s.commit()
+    b.shot(7)
+    assert sent["rates"] == {6: {"255": 25.0, "128": 8.2}}
+
+
+def test_cleaning_without_calibration_runs_at_full_speed(sessions, monkeypatch):
+    b, _bus = make_bot(sessions)
+    with sessions() as s:
+        options.set(s, "calibrate_when_cleaning", False)
+        s.commit()
+    monkeypatch.setattr(b.driver, "measure_speeds", lambda pumps: pytest.fail("measured"))
+    started = []
+    real_start = b.driver.start
+    monkeypatch.setattr(b.driver, "start", lambda i: started.append(i) or real_start(i))
+    b.clean_pump(7)
+    assert started == [6]

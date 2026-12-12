@@ -15,12 +15,26 @@ comment (e.g. "discovery retries are now bounded").
   `status_led.py` - gpiozero, BCM 24/23/25 = board pins
   18/16/22.
 - `driver.py` - port of `ui/bartendro/router/driver.py` plus the pour loop of
-  `mixer._dispense_recipe` (amounts under 20 ml go at half speed). **Pour mixing** (2026-10-31,
-  new): `pour_schedule()` plans when each pump runs - "pulsed" (default) splits the shorter pours
+  `mixer._dispense_recipe` (amounts under 20 ml go at half speed, except in "matched" pours).
+  **Pour mixing** (2026-10-31, new): `pour_schedule()` plans when each pump runs - "matched"
+  (default since 2026-12-12) starts every pump at once, the longest at the cap and each other at
+  the PWM duty (`SPEED_CURVE`, measured dry; `MIN_SPEED` 128 - pumps stall below ~112) that makes
+  it finish with the longest; one too small to slow down that far runs at 128 and starts late.
+  Bursts slower than 192 start at full speed for 0.2 s, then drop (`set_motor_speed`: the firmware
+  keeps the tick target). A speed change reaching a pump after its burst ended would start it
+  with no target, so bursts must be >= 30 ticks to be kicked, a late slow-down is skipped, and
+  kicked pumps are stopped at the end of the pour. Option `pump_max_speed` (192) caps every
+  drink and shot pump; priming and cleaning stay at full speed. **Pump speeds** (2026-12-12):
+  cleaning (option `calibrate_when_cleaning`, on) runs `driver.measure_speeds()` instead of 10 s
+  at full speed - every pump at once, ~3 s at each of 255/192/160/128, timed from the status polls
+  (the midpoint of the last "running" and first "stopped"); the bot blends each result 50/50 with
+  the stored one (`dispenser.speeds`, JSON {duty: ticks/s}; migration 0008) and logs a change of
+  more than 30%. Pours use each pump's own curve (`pump_rate`), else `SPEED_CURVE` x
+  `pump_ticks_per_second`. Admin > Dispensers shows each curve. "pulsed" splits the shorter pours
   into up to N bursts (option `pour_pulses`, 6) spread over the longest pour, "together" starts
   them late so all finish at once, "off" = the old app (all start at once, so the smallest pours
   finish first and the top of the glass is the longest pour - usually the booze). Timed with
-  option `pump_ticks_per_second` (40 until measured). A pump's next burst waits for its last
+  option `pump_ticks_per_second` (27: measured 26-29 dry, 2026-12-12). A pump's next burst waits for its last
   one: the firmware ignores (but ACKs) a dispense while its motor runs. Some firmware commands are ported
   but unused (comm_test, LED patterns, flush_saved_tick_count, set_liquid_level_thresholds) - keep.
   **Retries** (2026-12-12): every command goes through `_exchange` (up to `RETRIES` = 3 tries;

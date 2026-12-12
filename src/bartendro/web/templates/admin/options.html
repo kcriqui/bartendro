@@ -16,11 +16,16 @@
     {% endif %}
   {% endfor %}
   <p class="hint">Sizes are in ml. "metric" shows ml instead of fluid ounces.</p>
-  <p class="hint">Pour mixing: <b>pulsed</b> pours the shorter ingredients in bursts (up to "pour
-    pulses") spread over the longest one, so the glass fills in proportion; <b>together</b> starts
-    them late so every pump finishes at the same time; <b>off</b> starts all pumps at once (the
-    original Bartendro: the top of the drink is the longest pour). The timing uses "pump ticks per
-    second", the pumps' speed at full speed - measure it on the bot for the best spread.</p>
+  <p class="hint">Pour mixing: <b>matched</b> starts every pump at once, each at the speed that
+    makes it finish with the longest ingredient (one too small to slow down that far starts a little
+    late instead); <b>pulsed</b> pours the shorter ingredients in bursts (up to "pour pulses")
+    spread over the longest one, so the glass fills in proportion; <b>together</b> starts them late
+    so every pump finishes at the same time; <b>off</b> starts all pumps at once (the original
+    Bartendro: the top of the drink is the longest pour). The timing uses "pump ticks per second",
+    the pumps' speed at full speed. Amounts don't depend on it: each pump stops at its count.</p>
+  <p class="hint">"pump max speed" (128-255) is the fastest a pump runs for drinks and shots: lower
+    it if drinks splash. 255 is full speed (the original Bartendro); pumps stall below about 128.
+    Priming and cleaning always run at full speed.</p>
   <button class="btn primary">Save</button>
 </form>
 {% endblock %}

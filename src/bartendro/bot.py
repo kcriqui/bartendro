@@ -17,6 +17,7 @@ States (old fsm end states, plus the busy ones the old UI never showed):
 from __future__ import annotations
 
 import enum
+import json
 import logging
 import threading
 import time
@@ -27,7 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .db import options
 from .db.menu import HAND, PUMP, makeable_drinks, pumped_and_on_hand, resolve_line, scale_recipe
-from .db.models import Dispenser, Drink, Ingredient, Level, PourLog
+from .db.models import Dispenser, Drink, Ingredient, Level, PourLog, utcnow
 from .hw import protocol as p
 from .hw.driver import MAX_DISPENSE_ML, DriverError, OverCurrentError
 
@@ -38,6 +39,8 @@ LIQUID_OUT_THRESHOLD = 75
 LIQUID_LOW_THRESHOLD = 120
 CLEAN_SECONDS = 10
 CLEAN_STAGGER = 0.15  # s between starting/stopping pumps (spreads the current draw)
+SPEED_BLEND = 0.5  # weight of a new speed measurement vs the stored one: one odd run can't take over
+SPEED_JUMP = 0.3  # a measured speed this far from the stored one goes in the log (tube wear? air?)
 CLEAN_LEFT = [4, 5, 6, 7, 8, 9, 10]          # dispenser indexes on a 15-pump bot
 CLEAN_RIGHT = [0, 1, 2, 3, 11, 12, 13, 14]
 LED_DONE_SECONDS = 5  # the "drink done" LED pattern shows this long, then back to idle
@@ -360,8 +363,12 @@ class Bot:
         with self.sessions() as s:
             cal = {n - 1: d.ticks_per_ml for n in pumps
                    if (d := s.get(Dispenser, n)) is not None and d.ticks_per_ml}
+            rates = {n - 1: json.loads(d.speeds) for n in pumps
+                     if (d := s.get(Dispenser, n)) is not None and d.speeds}
             mixing = {"mixing": options.get(s, "pour_mixing"), "pulses": options.get(s, "pour_pulses"),
-                      "ticks_per_second": options.get(s, "pump_ticks_per_second")}
+                      "rates": rates,
+                      "ticks_per_second": options.get(s, "pump_ticks_per_second"),
+                      "max_speed": options.get(s, "pump_max_speed")}
         t0 = time.monotonic()
         before = dict(getattr(self.driver, "stats", {}))
         self.driver.pour_ml({n - 1: ml for n, ml in pumps.items()}, always_fast=fast, ticks_per_ml=cal,
@@ -455,6 +462,16 @@ class Bot:
     def _clean(self, which: str, pumps: list[int]) -> None:
         self._set_state(State.CLEANING, f"cleaning ({which})")
         self.driver.led_clean()
+        with self.sessions() as s:
+            measure = options.get(s, "calibrate_when_cleaning") and hasattr(self.driver, "measure_speeds")
+        if measure:
+            # Pump the cleaning solution in steps at a few speeds instead of one 10 s run, timing
+            # each: water is a realistic load, and the bot gets cleaned now and then anyway.
+            self._save_speeds(self.driver.measure_speeds(pumps))
+            time.sleep(0.1)
+            self.driver.led_idle()
+            self._check()
+            return
         started = []
         try:
             for i in pumps:
@@ -470,6 +487,26 @@ class Bot:
         time.sleep(0.1)
         self.driver.led_idle()
         self._check()
+
+    def _save_speeds(self, found: dict[int, dict[int, float]]) -> None:
+        with self.sessions() as s:
+            for i, new in sorted(found.items()):
+                if not new:
+                    log.warning("pump #%d: no speed measured while cleaning", i + 1)
+                    continue
+                d = self._dispenser(s, i + 1)
+                old = {int(k): v for k, v in json.loads(d.speeds).items()} if d.speeds else {}
+                for speed, rate in new.items():
+                    if speed in old and abs(rate - old[speed]) > SPEED_JUMP * old[speed]:
+                        log.warning("pump #%d: speed at %d changed from %.1f to %.1f ticks/s", i + 1, speed,
+                                    old[speed], rate)
+                blended = {**old, **{k: round(old[k] + SPEED_BLEND * (v - old[k]), 1) if k in old else v
+                                     for k, v in new.items()}}
+                d.speeds = json.dumps({str(k): v for k, v in sorted(blended.items(), reverse=True)})
+                d.speeds_at = utcnow()
+                log.info("pump #%d speed (ticks/s) measured while cleaning: %s; stored %s", i + 1,
+                         ", ".join(f"{k}: {v}" for k, v in sorted(new.items(), reverse=True)), d.speeds)
+            s.commit()
 
     def _check(self) -> None:
         """Read the levels (sensors on) and pick the resting state (old _state_check)."""

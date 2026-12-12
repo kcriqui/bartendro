@@ -90,6 +90,12 @@ class SimDispenser:
         elif ptype == p.SET_MOTOR_SPEED:
             if not body[2]:
                 self.motor_until = min(self.motor_until, time.monotonic())
+            elif not cs and self.dispensing and self._run_target != float("inf"):
+                # like the firmware: a tick dispense keeps its target, only the speed changes
+                now = time.monotonic()
+                left = self._run_target - self._run_ticks(now)
+                rate = TICKS_PER_SECOND * body[2] / 255 * SimBus.time_scale
+                self._start(left / rate, rate, left)
             elif not cs:
                 self._start(3600, TICKS_PER_SECOND * body[2] / 255, float("inf"))
         elif ptype == p.SET_MOTOR_DIRECTION:

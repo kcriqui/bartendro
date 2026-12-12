@@ -196,6 +196,10 @@ class Dispenser(Base):
     ingredient_id: Mapped[int | None] = mapped_column(ForeignKey("ingredient.id"))  # None = empty
     level: Mapped[Level] = mapped_column(_enum(Level), default=Level.UNKNOWN)
     ticks_per_ml: Mapped[float | None] = mapped_column(Float)  # calibration; None = driver default
+    # New: the pump's measured speed, {PWM duty: ticks per second} as JSON (measured while
+    # cleaning, blended with earlier measurements); None = not measured, pours use the default curve
+    speeds: Mapped[str | None] = mapped_column(Text)
+    speeds_at: Mapped[datetime | None] = mapped_column(DateTime)
 
     ingredient: Mapped[Ingredient | None] = relationship()
 

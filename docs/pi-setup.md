@@ -129,12 +129,16 @@ like the 15-port router (same I2C address and commands), so everything above app
 - A stall shows up within one polling round (~0.1 s plus a few ms per running pump): since
   pulsed pours (2026-10-31) the pour loop checks every running pump each round. The old code
   waited for one pump at a time, so a stall on a later pump showed only after the earlier ones.
-- **Pump speed for pulsed pours** (option "pump ticks per second", default 40 = a guess): run one
-  pump at full speed for a timed 10 s (`bartendro-hw ... run`), weigh it, and convert:
-  ticks per second = ml / 10 x the pump's ticks per ml. If it's far off, pulsed bursts bunch up at
-  the start (rate set too high) or drift late. Then pour a layered-looking drink (juice + spirit)
-  into a clear glass with pour mixing = off, together and pulsed, and taste the top. Also check
-  that half speed (166) really is about 166/255 of full speed - the schedule assumes it is.
+- **Splashing** (option "pump max speed", default 192 = PWM duty; 255 = full speed, the old
+  app): pour a tall drink into a glass with liquid and lower it until it doesn't splash. Matched
+  pours slow the smaller ingredients down to 128; check those pumps still turn with liquid in the
+  lines (a pump that doesn't finish makes the pour time out and stop every pump).
+- **Pump speeds**: cleaning measures each pump at 255/192/160/128 (Admin > Dispensers shows
+  them). Dry desk runs 2026-12-12, 3 runs x 2 pumps: 26-29 ticks/s at 255, 17-19 at 192, 14-16 at
+  160, 9-11 at 128, each point repeating within ~5%. Clean with water in a full bot and compare;
+  a pump whose speed jumps between cleanings gets a warning in the event log. Then pour a
+  layered-looking drink (juice + spirit) into a clear glass with each pour mixing mode, and taste
+  the top.
 - Pulsed pours stop and start the motors several times per drink: listen for stutter, check the
   totals still match a scale (each burst is whole ticks; the last burst takes the remainder).
 - **Sim page on the Pi's own screen** (needs `bartendro-web --sim 15` on the Pi, no pumps): open

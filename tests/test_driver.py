@@ -3,8 +3,18 @@ import logging
 import pytest
 
 from bartendro.cli import main
+from bartendro.hw import driver as driver_mod
 from bartendro.hw import protocol as p
-from bartendro.hw.driver import TICKS_PER_ML, Driver, DriverError, OverCurrentError, pour_schedule
+from bartendro.hw.driver import (
+    MIN_SPEED,
+    TICKS_PER_ML,
+    Driver,
+    DriverError,
+    OverCurrentError,
+    pour_schedule,
+    pump_rate,
+    speed_fraction,
+)
 from bartendro.hw.simulator import SimBus, SimDispenser
 
 
@@ -179,7 +189,96 @@ def test_schedule_rejects_unknown_mode():
         pour_schedule({0: (10, 255)}, "stirred")
 
 
-@pytest.mark.parametrize("mixing", ["off", "together", "pulsed"])
+def test_speed_curve():
+    assert speed_fraction(255) == 1.0 and speed_fraction(128) == 0.38
+    assert 0.38 < speed_fraction(150) < 0.55  # in between: linear
+    assert speed_fraction(64) == pytest.approx(0.19)  # below the curve: in proportion
+
+
+def test_schedule_matched_slows_the_shorter_pours():
+    # 200 ticks at the cap (192: 0.66 x 40 = 26.4 ticks/s) take ~7.6 s
+    plan = pour_schedule({0: (200, 192), 1: (120, 192), 2: (40, 192)}, "matched", ticks_per_second=40)
+    by_pump = {i: (at, t, speed) for at, i, t, speed in plan}
+    assert by_pump[0] == (0.0, 200, 192)  # the longest runs at the cap
+    at, ticks, speed = by_pump[1]
+    assert ticks == 120 and MIN_SPEED < speed < 192 and at < 0.1  # slower, starts (nearly) at once
+    end = lambda i: by_pump[i][0] + by_pump[i][1] / (40 * speed_fraction(by_pump[i][2]))
+    assert end(1) == pytest.approx(end(0))
+    at, ticks, speed = by_pump[2]
+    assert speed == MIN_SPEED and at > 2  # too small to slow down enough: starts late instead
+    assert end(2) == pytest.approx(end(0))
+
+
+def test_matched_pour_kicks_slow_pumps_then_slows_them(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    starts, changes, stops = [], [], []
+    real_start, real_change, real_stop = d.dispense_ticks, d.set_motor_speed, d.stop
+    d.dispense_ticks = lambda i, ticks, speed=255: starts.append((i, ticks, speed)) or real_start(i, ticks, speed)
+    d.set_motor_speed = lambda i, speed: changes.append((i, speed)) or real_change(i, speed)
+    d.stop = lambda i: stops.append(i) or real_stop(i)
+    d.pour_ml({0: 90, 1: 45}, mixing="matched", max_speed=224)
+    assert [(i, s) for i, _, s in starts] == [(0, 255), (1, 255)]  # every slowed pump gets a kick start
+    assert changes[0] == (0, 224) and changes[1][0] == 1 and MIN_SPEED <= changes[1][1] < 192
+    assert stops == [0, 1]  # kicked pumps are stopped explicitly at the end
+    for i, ml in ((0, 90), (1, 45)):
+        assert bus.ports[i].poured_ticks == int(ml * TICKS_PER_ML)
+    assert not any(x.dispensing for x in bus.ports.values())
+
+
+def test_max_speed_caps_every_mode(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)  # at 1000x every slow-down would come too late
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    sent = []
+    real = d.set_motor_speed
+    d.set_motor_speed = lambda i, speed: sent.append(speed) or real(i, speed)
+    d.pour_ml({0: 60, 1: 30}, mixing="off", max_speed=200)
+    d.pour_ml({0: 60}, mixing="matched", max_speed=50)  # below the minimum: raised to MIN_SPEED
+    assert sent == [200, 200, MIN_SPEED]  # each after a kick start
+
+
+def test_short_slow_bursts_run_at_full_speed():
+    bus = SimBus.with_dispensers(1)
+    d = make(bus)
+    sent = []
+    real = d.dispense_ticks
+    d.dispense_ticks = lambda i, ticks, speed=255: sent.append((ticks, speed)) or real(i, ticks, speed)
+    d.set_motor_speed = lambda i, speed: pytest.fail("a short burst must not be slowed after it started")
+    d.pour_ml({0: 5}, mixing="matched", max_speed=192)  # 13 ticks: too short to kick, may not start slow
+    assert sent == [(13, driver_mod.FULL_SPEED)]
+
+
+def test_pump_rate_uses_a_measured_curve():
+    curve = {"255": 30.0, "192": 30.0, "128": 10.0}  # lumpy, like pump #1: as fast at 192 as at 255
+    assert pump_rate(curve, 255, 23) == 30.0 and pump_rate(curve, 160, 23) == 20.0
+    assert pump_rate(curve, 64, 23) == 5.0  # below the curve: in proportion
+    assert pump_rate(None, 255, 23) == 23.0 and pump_rate({"255": 30.0}, 128, 23) == pytest.approx(23 * 0.38)
+
+
+def test_matched_schedule_uses_each_pumps_curve():
+    # the same 100 ticks on a fast and a slow pump, with a 200-tick pour on a third
+    rates = {1: {"255": 40.0, "128": 20.0}, 2: {"255": 20.0, "128": 8.0}}
+    plan = pour_schedule({0: (200, 255), 1: (100, 255), 2: (100, 255)}, "matched", ticks_per_second=20,
+                         rates=rates)
+    by_pump = {i: (at, speed) for at, i, _, speed in plan}
+    assert by_pump[1][1] == 128 and by_pump[1][0] > 0  # fast pump: slowest speed, and still starts late
+    assert 128 < by_pump[2][1] < 255 and by_pump[2][0] < 0.1  # slow pump: faster duty, starts at once
+
+
+def test_measure_speeds_on_the_simulator(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 2.0)  # faster and the slow-downs come too late
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    found = d.measure_speeds([0, 1], speeds=(255, 128), seconds=3.0)
+    for i in (0, 1):  # the simulator runs at 40 ticks/s x duty / 255
+        assert found[i][255] == pytest.approx(40, rel=0.2)
+        assert found[i][128] == pytest.approx(40 * 128 / 255, rel=0.3)
+    assert not any(x.dispensing for x in bus.ports.values())
+
+
+@pytest.mark.parametrize("mixing", ["off", "together", "pulsed", "matched"])
 def test_pour_mixing_pours_exact_totals(mixing):
     bus = SimBus.with_dispensers(3)
     d = make(bus)
