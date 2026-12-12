@@ -145,3 +145,27 @@ like the 15-port router (same I2C address and commands), so everything above app
   likely cost. Watching it from a phone or PC costs the Pi almost nothing (the server sends ~10
   small updates a second). If it's sluggish: add a light mode (no glow, ~20 fps, no redraw when
   nothing changed) to `static/sim.js`.
+
+## When the web app won't start
+
+Everything here works over SSH (`ssh <user>@<bot>.local`; a phone SSH app with your key will do).
+There's deliberately no web console: it would stop with the app, and it would open the Pi to
+anyone on the party Wi-Fi.
+
+1. **Why did it stop?** Started by hand: the error is in that terminal. As a service (once the
+   install script sets one up): `journalctl -u bartendro-web -n 100`.
+2. **What happened before?** The event log next to the database, `bartendro-events.log` (plus
+   `.1`-`.3`, older): pours, discoveries, resets and errors with tracebacks, kept across restarts.
+   `grep -E "WARNING|ERROR" bartendro-events.log | tail -50` shows just the trouble.
+3. **Is the hardware answering?** Without the web app (stop it first: only one program can use
+   the serial port):
+
+       .venv/bin/bartendro-hw discover    # finds the dispensers (waits out a recent router reset)
+       .venv/bin/bartendro-hw commtest    # garbled packets per dispenser; no motors
+       .venv/bin/bartendro-hw level
+
+   No dispensers found: check `i2cdetect -y -a 1 0x04 0x04` (in /usr/sbin) shows the router,
+   and the router's power.
+4. **Power:** `vcgencmd get_throttled` should say `throttled=0x0`. Anything else means the Pi's
+   supply sagged (under-voltage) or it overheated.
+5. **Still stuck:** start it by hand with `--verbose` to see every exchange with the hardware.
