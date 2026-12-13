@@ -42,3 +42,4 @@ reset block it for ~16 s ([project-notes.md](project-notes.md#15-port-router-on-
 Ideas: run the router at 8 MHz (fuses), relay through hardware instead of pin-change interrupts,
 a non-blocking reset, faster status replies. The app must keep working with both old and new
 firmware (detect the firmware version and adapt).
+Plan: [plans/2026-12-12-router-and-dispenser-firmware.md](plans/2026-12-12-router-and-dispenser-firmware.md).

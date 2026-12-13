@@ -73,7 +73,14 @@ delay is 8x longer. Measured: the reset pulse reaches the dispensers 0.90 s afte
 (~0.11 s expected), and a second reset sent 3 s later took 13.7 s (the router's blocking "wait 2 s
 for dispensers to start up" lasts ~16 s, and a reset received meanwhile is acted on only
 afterwards - re-selecting port 0 and restarting the dispensers in the middle of whatever comes
-next). Assume every 15-port router behaves like this. `RouterSelect.reset()` waits 1.2 s for the
+next). Assume every 15-port router behaves like this. (Not every one does: the programming
+scripts some owners use write the router's low fuse to 0xE2, i.e. 8 MHz. Which firmware and
+fuses the desk router has is unconfirmed until it's read back with a programmer. The app's
+waits are only conservative on an 8 MHz router.) Both router builds in circulation (2013-06-01,
+and a 2021 rebuild of this repo's `router.c`) are compiled for 8 MHz with the same delays: 1 ms,
+3 x 10 ms, 2 x 1000 ms. At 1 MHz those predict exactly what the desk router does: the reset pulse
+after ~0.9 s (100 ms of sync blinks + the 10 ms pulse, x8) and ~16 s busy (2 x 1000 ms, x8). So the
+slow router is its fuse, left at the factory setting when the board was made, not the program. `RouterSelect.reset()` waits 1.2 s for the
 pulse and never sends a reset within 17.5 s of the last one (`ROUTER_BUSY_TIME`, shared across
 processes through `hw/state.py`). Resets are only really needed after a pump stall (a stalled
 dispenser ignores everything until it restarts) and to find dispensers again without a power
@@ -85,6 +92,24 @@ discovery the old code sent "???" in one burst; each reply overlapped the next '
 wrong (`10 08 88` for id 0x10, framing errors on the Pi's UART), every time. One '?' at a time
 gives clean replies (`10 10 10`). The 1 MHz clock is the likely reason the relay can't keep up
 with both directions at once. Packet-mode traffic is half duplex and was fine (pings, versions).
+
+**I2C speed (tested 2026-12-13).** The router's I2C slave runs on its 1 MHz clock, below what the
+Pi's default 100 kHz bus strictly needs (the ATmega wants its clock at least 16x the bus clock).
+Port-select writes, no motors, 2 dispensers:
+
+| Bus | Writes back to back | With a gap of 0.25 ms or more | App-style (select, 10 ms, ping) |
+|---|---|---|---|
+| 100 kHz | ~50% fail (every second one: I/O error) | 0 of 400 fail | 0 I2C errors in 400 |
+| 50 kHz | 0.3-0.7% fail | - | 0 |
+| 25 kHz | 1% fail | - | 0 |
+| 10 kHz | 0 of 2000 fail | 0 | 0 |
+
+After a write the router needs a fraction of a millisecond before it accepts the next one. The
+app (like the original software) pauses 10 ms after each select and retries a failed write once,
+so the default 100 kHz is fine and stays. The 0.5-1% of pings that failed in the app-style test
+did so at every bus speed: they're serial relay errors, not I2C. (To try another speed without a
+reboot: `sudo dtparam i2c_arm_baudrate=N`, then unbind and bind `fe804000.i2c` in
+`/sys/bus/platform/drivers/i2c-bcm2835/`.)
 
 **The router's clock chip.** The 15-port router has a DS1307 battery-backed clock (U3) on the
 Pi's I2C bus (RPI_SDA / RPI_SCL, beside the ATmega at 0x04); it answers at 0x68. The firmware
