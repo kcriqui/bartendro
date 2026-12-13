@@ -32,7 +32,9 @@ The router answers at address 4 on bus 1. Check with `i2cdetect -y -a 1 0x04 0x0
 ## 2b. The router's clock (15-port router)
 
 The router has a DS1307 battery-backed clock on the Pi's I2C bus (0x68), so the bot knows the
-time at a party without internet. Fit a coin cell in J20, then:
+time at a party without internet. **Not usable for now (2026-12-13):** on the desk router the coin
+cell holder (J20) makes unreliable contact and the chip loses its time at power-off, so the bot
+relies on the tablet's clock instead. With a reliable holder, fit a coin cell in J20, then:
 
 ```
 echo 'dtoverlay=i2c-rtc,ds1307' | sudo tee -a /boot/firmware/config.txt
@@ -101,20 +103,37 @@ and the wanted-drinks list are not carried over. The admin password is kept but 
 ```
 
 It uses the config file for the hardware and database. The old Python 2 server must not run
-at the same time. Starting it at boot (systemd), the hotspot and the kiosk browser come with
-milestone 5.
+at the same time. To start it at every boot instead (a systemd service, running as you from this
+checkout):
+
+```
+sudo deploy/pi/install-service.sh           # install and start now (remove: --remove)
+systemctl status bartendro-web              # running?
+journalctl -u bartendro-web -f              # its log
+sudo systemctl restart bartendro-web        # after a git pull or a config change
+```
+
+If the router or dispensers don't answer at start-up (24 V still off), it tries again every 15 s.
 
 ### Party hotspot
 
-At a party without Wi-Fi the bot puts up its own open network, named after the bot (`name` in
-the config), for the tablet the bot comes with. At home nothing changes. See
-[the plan](plans/2026-12-12-offline-party-network-and-clock.md).
+The Pi's built-in Wi-Fi is always the bot's own open network, named after the bot (`name` in
+the config), for the tablet the bot comes with. Home Wi-Fi (internet time, `git pull`, SSH) goes
+on a USB Wi-Fi adapter. See [the plan](plans/2026-12-12-offline-party-network-and-clock.md).
 
 ```
-sudo deploy/pi/setup-hotspot.sh            # starts at boot when no known Wi-Fi connects in 30 s
-sudo deploy/pi/setup-hotspot.sh --no-boot  # testing: only by hand
-sudo nmcli connection up bartendro-hotspot # now (down: back to Wi-Fi)
+sudo deploy/pi/setup-hotspot.sh            # hotspot from every boot
+sudo deploy/pi/setup-hotspot.sh --no-boot  # testing: only by hand, built-in Wi-Fi left as it was
+sudo deploy/pi/setup-hotspot.sh --remove   # undo: the built-in Wi-Fi joins known networks again
+sudo nmcli connection up bartendro-hotspot # now (down: off)
 ```
+
+- Known Wi-Fi networks stay off the built-in Wi-Fi: one tied to it (like the "preconfigured" one
+  Raspberry Pi Imager makes) no longer connects by itself; one tied to no device is barred from it.
+- Home Wi-Fi on a USB adapter (one with an in-kernel driver - an RT5370 worked, an RTL8811AU has
+  no driver in kernel 6.12): `sudo nmcli --ask device wifi connect <network> ifname wlan1` (you
+  type the password). Without an adapter, SSH in over the hotspot (join it, then
+  `ssh <user>@10.42.0.1`) or Ethernet.
 
 - Every name resolves to the bot, port 80 on the hotspot goes to the web app (8080), and the web
   app answers devices' internet checks (`/generate_204` etc.) as the real internet would, so the
@@ -123,9 +142,6 @@ sudo nmcli connection up bartendro-hotspot # now (down: back to Wi-Fi)
   shared mode would: the script's firewall table drops it).
 - Typed names like `bartendro.com` open the menu only with `http://` in front (browsers try
   https first and give up), so set up the tablet (below) instead.
-- Over SSH the Pi drops off your Wi-Fi while it's a hotspot: use a second network path (a USB
-  Wi-Fi adapter with an in-kernel driver - an RT5370 worked, an RTL8811AU has no driver in kernel
-  6.12), or the script header's command that turns the hotspot on for 3 minutes and then back.
 
 ### The party tablet
 

@@ -1,7 +1,7 @@
 # Per-bot settings. Copy to /etc/bartendro/bartendro.toml (or ./bartendro.toml, or point
 # $BARTENDRO_CONFIG at it). Every setting is optional; the defaults are a 15-port Bartendro.
 
-name = "Bartendro 15"
+name = "Bartendro"          # shown on the pages; also the party hotspot's network name
 
 [hardware]
 ports = 15           # 15 = Bartendro router, 3 = mini-router

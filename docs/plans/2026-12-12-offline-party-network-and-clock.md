@@ -10,6 +10,11 @@ admin login) comes before any public release; for now the bots are used with fri
 > icon ("Add to Home screen" from http://10.42.0.1/; Fire tablet tested, iPad should work the
 > same). Typing a name works too, but Silk tries https first and gives up, so it needs
 > `http://` typed out. Sections below are kept as first planned; "QR codes" is no longer needed.
+>
+> **Changed 2026-12-13:** no fallback any more: the built-in Wi-Fi is the hotspot from every boot,
+> and home Wi-Fi goes on a USB Wi-Fi adapter when one is plugged in (`deploy/pi/setup-hotspot.sh`).
+> The web app starts at boot too (`deploy/pi/install-service.sh`). The router's clock chip is not
+> usable for now (unreliable battery holder).
 
 ## Goal
 
@@ -42,6 +47,9 @@ Sources, best first:
    to: Pi OS has a kernel driver (`dtoverlay=i2c-rtc,ds1307` in `/boot/firmware/config.txt`).
    On the desk router (2026-12-12) its "clock halt" bit is set and it reads 2000-01-01: it has
    never been started, or has no coin cell. Check the battery holder (J20) first.
+   **Not usable for now (2026-12-13):** the J20 holder makes unreliable contact and the chip
+   loses its time at every power-off (see `docs/project-notes.md`). The tablet's clock is the
+   offline source until that's fixed.
 3. **The guests' phones.** Phones get the time from the cell network. Each page load sends the
    phone's clock (`Date.now()`) to `POST /api/clock`. The bot sets its clock from it when the
    Pi isn't synced to internet time (`timedatectl`: "System clock synchronized: no") and the
@@ -119,6 +127,8 @@ NetworkManager is already on Pi OS Bookworm.
    router still works beside it. Still to check: the time after a power-off without internet
    (`dmesg | grep rtc`: the kernel sets the system clock from it), and whether the RTC is kept
    in step after internet syncs (kernel 11-minute mode) or needs `hwclock -w` now and then.
+   **Stopped 2026-12-13:** the time is lost over power-offs (unreliable battery holder); the
+   kernel does rewrite the RTC within a minute of an internet sync. Shelved until the holder is fixed.
 2. `POST /api/clock` + the page sending its clock + the polkit rule + event log lines. Tests with
    a fake `timedatectl`.
 3. Hotspot profile, fallback service, captive DNS and port 80 redirect: a script in `deploy/`

@@ -115,7 +115,11 @@ reboot: `sudo dtparam i2c_arm_baudrate=N`, then unbind and bind `fe804000.i2c` i
 Pi's I2C bus (RPI_SDA / RPI_SCL, beside the ATmega at 0x04); it answers at 0x68. The firmware
 never used it; Pi OS can, with the `i2c-rtc,ds1307` overlay. On the desk router its clock-halt
 bit was set and it read 2000-01-01 (never started, or no coin cell in J20). See the offline plan
-in `docs/plans/`.
+in `docs/plans/`. **Not usable for now (2026-12-13):** with a CR1220 fitted, the wiring checked
+against the DS1307 datasheet and 3.3 V on VBAT (pin 3), it still lost its time over every power-off
+(restarting in the datasheet's power-on state). The J20 holder's contact is unreliable. A fix
+would be a better holder or a soldered-tab cell; the datasheet also warns that dips below -0.3 V
+while on battery can lose the time, which a 24 V cut-off could cause.
 
 **Packet errors and retries.** `bartendro-hw commtest` (no motors) repeats pings, version and
 level reads. Desk baseline, 2 dispensers, 1 try each: pings fail ~0.25%, exchanges with a reply
