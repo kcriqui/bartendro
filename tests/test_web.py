@@ -506,3 +506,27 @@ def test_dispensers_page_shows_versions_and_hides_reverse_on_v2(tmp_path):
         assert "firmware v3" in page and "firmware v2 (can't run backwards)" in page
         assert page.count("Empty line</button>") == 1  # only pump #1
         assert "Pumps with old (v2) firmware are skipped" in page
+
+
+def test_internet_checks_get_the_internets_answers(env):
+    # so the bot's tablet shows no "sign in to network" banner on the hotspot
+    client, *_ = env
+    r = client.get("/generate_204", follow_redirects=False)
+    assert r.status_code == 204 and r.content == b""
+    assert "Success" in client.get("/hotspot-detect.html").text
+    assert client.get("/connecttest.txt").text == "Microsoft Connect Test"
+    assert client.get("/success.txt").text == "success\n"
+
+
+def test_home_screen_app(env):
+    client, *_ = env
+    m = client.get("/manifest.webmanifest")
+    assert m.status_code == 200 and m.headers["content-type"].startswith("application/manifest+json")
+    data = m.json()
+    assert data["name"] == "Testbot" and data["start_url"] == "/" and data["display"] == "fullscreen"
+    for icon in data["icons"]:
+        assert client.get(icon["src"]).status_code == 200
+    page = client.get("/").text
+    assert '<link rel="manifest" href="/manifest.webmanifest">' in page
+    assert client.get("/static/img/app-icon-180.png").status_code == 200
+    assert '<meta name="apple-mobile-web-app-title" content="Testbot">' in page

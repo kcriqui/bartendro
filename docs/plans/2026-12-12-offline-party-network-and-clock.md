@@ -3,6 +3,14 @@
 Approved 2026-12-12. Part of milestone 5 (kiosk, boot, hotspot). Security (a Wi-Fi password and an
 admin login) comes before any public release; for now the bots are used with friends.
 
+> **Changed 2026-12-12:** guests use the tablet the bot comes with, not their own phones. So
+> the hotspot doesn't send devices to a sign-in popup any more: the bot answers their internet
+> checks as the real internet would (no "Sign in to ..." banner on the tablet), and nothing is
+> routed from the hotspot to any other network. The tablet opens the menu from a home-screen
+> icon ("Add to Home screen" from http://10.42.0.1/; Fire tablet tested, iPad should work the
+> same). Typing a name works too, but Silk tries https first and gives up, so it needs
+> `http://` typed out. Sections below are kept as first planned; "QR codes" is no longer needed.
+
 ## Goal
 
 At a party there's usually no Wi-Fi with internet. The bot should then:
@@ -106,12 +114,25 @@ NetworkManager is already on Pi OS Bookworm.
 ## Steps
 
 1. Coin cell in the router (J20)? Then enable the DS1307 overlay on the Pi and check the boot
-   behaviour above. (Needs a config.txt change and a reboot: Kevin's go-ahead.)
+   behaviour above. **Done 2026-12-12** on the desk bot (docs/pi-setup.md, 2b): the driver
+   loads, ignores the halted chip at boot (no jump to 2000), `hwclock -w` started it, and the
+   router still works beside it. Still to check: the time after a power-off without internet
+   (`dmesg | grep rtc`: the kernel sets the system clock from it), and whether the RTC is kept
+   in step after internet syncs (kernel 11-minute mode) or needs `hwclock -w` now and then.
 2. `POST /api/clock` + the page sending its clock + the polkit rule + event log lines. Tests with
    a fake `timedatectl`.
 3. Hotspot profile, fallback service, captive DNS and port 80 redirect: a script in `deploy/`
    (also used by the install script, milestone 5), documented in `docs/pi-setup.md`.
+   **Written 2026-12-12:** `deploy/pi/setup-hotspot.sh` (`--no-boot` for testing). Not yet run.
+   Testing without a second network path: a 3-minute self-reverting hotspot (`systemd-run`, in
+   the script's header); the desk RTL8811AU USB adapter has no driver in kernel 6.12.
 4. Captive-portal check URLs in the web app; test on an Android phone and an iPhone.
+   **Routes added 2026-12-12** (`/generate_204`, `/hotspot-detect.html`, ...). First try, a Fire
+   10 tablet (Amazon's Android, no mobile data): joined easily, the "Sign in to Bartendro 15"
+   popup showed the menu and worked, live updates (WebSocket) included; it re-checks
+   `/generate_204` every few seconds while on the network. Still to try: a phone **with mobile
+   data** (Android may send a normal browser's traffic over mobile data when the Wi-Fi has no
+   internet, so only the popup - which is tied to the Wi-Fi - may reach the bot) and an iPhone.
 5. QR codes on the idle screen and an Admin > Party page.
 6. Party test: home Wi-Fi off, boot the bot, join from two phones, order, check the event log
    times.

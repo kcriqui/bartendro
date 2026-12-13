@@ -9,6 +9,7 @@
   --robot: #e3e4e4; --robot-tray: #9db9de; --robot-drink: #f3a96c; --robot-dots: #ee8421;
   --bad: #bd362f; --ok: #51a351; --warn: #c09853;
   --font: Verdana, Geneva, sans-serif;
+  color-scheme: only light;  /* no automatic dark mode (see base.html) */
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

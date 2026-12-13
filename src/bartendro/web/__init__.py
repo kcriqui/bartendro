@@ -20,7 +20,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -55,6 +55,7 @@ from .theme import theme_css
 from .theme import valid as valid_color
 
 log = logging.getLogger(__name__)
+
 HERE = Path(__file__).parent
 ML_PER_OZ = 29.57  # the old UI used 30
 SIZE_STEP_ML = 30  # drink size +/- buttons (old size_increment)
@@ -284,6 +285,48 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
         return JSONResponse({"error": str(exc)}, status_code=400)
 
     # ------------------------------------------------------------------ pages
+
+    # Party hotspot (deploy/pi/setup-hotspot.sh): devices check for internet by fetching one of
+    # these over plain HTTP (the hotspot's DNS sends every name here). The bot gives the answer
+    # the real internet would, so the bot's own tablet treats the hotspot as a normal network: no
+    # "sign in to network" banner. (Redirecting to the menu instead would make guests' phones open
+    # it by themselves - not wanted: guests use the tablet the bot comes with.)
+    @app.get("/generate_204")  # Android (and Fire OS)
+    @app.get("/gen_204")
+    def internet_check_android():
+        return Response(status_code=204)
+
+    @app.get("/hotspot-detect.html", response_class=HTMLResponse)  # Apple
+    @app.get("/library/test/success.html", response_class=HTMLResponse)
+    def internet_check_apple():
+        return "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>"
+
+    @app.get("/connecttest.txt", response_class=PlainTextResponse)  # Windows
+    def internet_check_windows():
+        return "Microsoft Connect Test"
+
+    @app.get("/ncsi.txt", response_class=PlainTextResponse)
+    def internet_check_windows_old():
+        return "Microsoft NCSI"
+
+    @app.get("/success.txt", response_class=PlainTextResponse)  # Firefox
+    def internet_check_firefox():
+        return "success\n"
+
+    @app.get("/canonical.html", response_class=HTMLResponse)
+    def internet_check_firefox_page():
+        return '<meta http-equiv="refresh" content="0;url=https://support.mozilla.org/kb/captive-portal"/>'
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        """For "Add to Home screen" on the bot's tablet: an app icon that opens the menu full
+        screen (Apple tablets read the apple-* tags in base.html instead)."""
+        icons = [{"src": f"/static/img/app-icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"}
+                 for n in (192, 512)]
+        return JSONResponse({"name": bot_name, "short_name": bot_name[:12], "start_url": "/",
+                             "scope": "/", "display": "fullscreen", "background_color": "#ffffff",
+                             "theme_color": "#dadada", "icons": icons},
+                            media_type="application/manifest+json")
 
     @app.get("/robots.txt", response_class=PlainTextResponse)
     def robots():

@@ -29,6 +29,23 @@ The router answers at address 4 on bus 1. Check with `i2cdetect -y -a 1 0x04 0x0
 `i2c-tools`; it should show `04`). A plain `i2cdetect -y 1` can't show it: by default it only scans
 0x08-0x77.
 
+## 2b. The router's clock (15-port router)
+
+The router has a DS1307 battery-backed clock on the Pi's I2C bus (0x68), so the bot knows the
+time at a party without internet. Fit a coin cell in J20, then:
+
+```
+echo 'dtoverlay=i2c-rtc,ds1307' | sudo tee -a /boot/firmware/config.txt
+sudo reboot
+# once the Pi has internet time (timedatectl: "System clock synchronized: yes"):
+sudo hwclock -w        # set the clock chip (a never-set chip is halted: this starts it)
+timedatectl            # "RTC time" now matches
+```
+
+The kernel then owns 0x68 (`i2cdetect -y -a 1 0x04 0x68` shows `04` and `UU`); the router and
+the clock share the bus without trouble. A halted or never-set chip is ignored at boot ("hctosys:
+unable to read the hardware clock") and the Pi keeps its saved time.
+
 ## 3. Install
 
 ```
@@ -86,6 +103,50 @@ and the wanted-drinks list are not carried over. The admin password is kept but 
 It uses the config file for the hardware and database. The old Python 2 server must not run
 at the same time. Starting it at boot (systemd), the hotspot and the kiosk browser come with
 milestone 5.
+
+### Party hotspot
+
+At a party without Wi-Fi the bot puts up its own open network, named after the bot (`name` in
+the config), for the tablet the bot comes with. At home nothing changes. See
+[the plan](plans/2026-12-12-offline-party-network-and-clock.md).
+
+```
+sudo deploy/pi/setup-hotspot.sh            # starts at boot when no known Wi-Fi connects in 30 s
+sudo deploy/pi/setup-hotspot.sh --no-boot  # testing: only by hand
+sudo nmcli connection up bartendro-hotspot # now (down: back to Wi-Fi)
+```
+
+- Every name resolves to the bot, port 80 on the hotspot goes to the web app (8080), and the web
+  app answers devices' internet checks (`/generate_204` etc.) as the real internet would, so the
+  tablet shows a normal connection, no "Sign in to ..." banner.
+- Nothing is routed between the hotspot and any other network the Pi is on (NetworkManager's
+  shared mode would: the script's firewall table drops it).
+- Typed names like `bartendro.com` open the menu only with `http://` in front (browsers try
+  https first and give up), so set up the tablet (below) instead.
+- Over SSH the Pi drops off your Wi-Fi while it's a hotspot: use a second network path (a USB
+  Wi-Fi adapter with an in-kernel driver - an RT5370 worked, an RTL8811AU has no driver in kernel
+  6.12), or the script header's command that turns the hotspot on for 3 minutes and then back.
+
+### The party tablet
+
+Guests order on a tablet that comes with the bot, not on their own phones. Join the bot's
+network (or your Wi-Fi, for a bot at home), then one of:
+
+- **Fully Kiosk Browser (Android, recommended):** a normal Google Play install on stock Android;
+  on a Fire tablet (no Google Play), the APK from its website (allow apps from unknown sources
+  when asked). Start URL `http://10.42.0.1/`; Device Management > Keep Screen On; launch on boot.
+  Locking guests in (kiosk mode) is a paid Plus feature - or use Android's own app pinning
+  (Settings > Security > App pinning) on stock Android. If the menu looks inverted, turn off any
+  "dark mode" in Fully's web content settings or the tablet's dark theme (the page asks for
+  light only, but some web views ignore it).
+- **A home-screen icon (any Android browser, iPad):** open `http://10.42.0.1/` and "Add to Home
+  screen" (Silk / Chrome menu; Safari: Share > Add to Home Screen). Add it from the hotspot
+  address, not bartendro.local. On an iPad it opens full screen; on Android it opens with the
+  browser's address bar (full screen from a home-screen icon needs https - not worth it, decided
+  2026-12-12). On an iPad, Guided Access (Settings > Accessibility) locks it to the menu, and
+  Display & Brightness > Auto-Lock > Never keeps the screen on.
+
+Keep the tablet plugged in: a screen that never sleeps empties a Fire tablet in a few hours.
 
 ## Mini-router (3-port board)
 
