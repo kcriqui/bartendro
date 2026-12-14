@@ -120,8 +120,9 @@ class Drink(Base):
 
 
 class RecipeItem(Base):
-    """One ingredient of a drink: its share of the mix (`parts`; recipes from the bundled file
-    use ml as parts and keep the amount as written in `amount` + `unit`, e.g. 2 oz).
+    """One ingredient of a drink: its share of the mix (`parts`, a ratio like the old bot's
+    recipes; a line entered in ml / cl / oz uses ml as parts and keeps the amount as written in
+    `amount` + `unit`, e.g. 2 oz).
 
     Counted amounts (parts None: "2 dash", "6 leaf") aren't part of the mix. Whether a line is
     pumped or added by hand is decided when the drink is made (menu.resolve_line): pumped if

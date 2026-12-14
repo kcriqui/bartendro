@@ -20,6 +20,7 @@ from .models import HAND_UNITS, STEPS, Drink, Ingredient, Kind, RecipeItem
 
 SOURCE = "classics"
 UNITS_ML = {"ml": 1.0, "cl": 10.0, "oz": 29.57}  # measured (pumped, or by hand for manual ingredients)
+MIX_UNITS = ("parts", *UNITS_ML)  # part of the mix, scaled to the glass; the bundled file uses parts
 # HAND_UNITS (dash, leaf, wedge, tsp, ...): counted, always added by the guest
 
 
@@ -74,14 +75,14 @@ def _validate(data: dict, p: Path) -> None:
             amount, unit, name = item[:3]
             if len(item) == 4 and item[3] not in STEPS:
                 raise RecipeFileError(f"{p}: {d['name']}: {name}: step must be before or after")
-            if unit not in UNITS_ML and unit not in HAND_UNITS:
+            if unit not in MIX_UNITS and unit not in HAND_UNITS:
                 raise RecipeFileError(f"{p}: {d['name']}: unit {unit!r} "
-                                      f"(use {', '.join([*UNITS_ML, *HAND_UNITS])})")
+                                      f"(use {', '.join([*MIX_UNITS, *HAND_UNITS])})")
             if not isinstance(amount, (int, float)) or amount <= 0:
                 raise RecipeFileError(f"{p}: {d['name']}: bad amount {amount!r}")
             if name.lower() not in names:
                 raise RecipeFileError(f"{p}: {d['name']}: {name!r} is not an [[ingredient]]")
-        if not any(i[1] in UNITS_ML and i[2].lower() not in manual for i in d["ingredients"]):
+        if not any(i[1] in MIX_UNITS and i[2].lower() not in manual for i in d["ingredients"]):
             raise RecipeFileError(f"{p}: {d['name']}: nothing for the pumps to pour")
 
 
@@ -179,18 +180,25 @@ def load(session: Session, path: str | Path | None = None, update: bool = False)
         drink.instructions = spec.get("instructions", "")
         drink.finish = spec.get("finish", "")
         drink.glass = spec.get("glass", "")
-        # Pour the recipe as specified (a Godmother is 70 ml, not the default 150 ml glass);
-        # the size buttons still scale it.
-        drink.size_ml = round(sum(i[0] * UNITS_ML[i[1]] for i in spec["ingredients"] if i[1] in UNITS_ML))
+        # Ratios, like the old bot's recipes: every drink pours the bot's glass size
+        # (option drink_size); the size buttons still scale it.
+        drink.size_ml = None
         drink.items.clear()
         session.flush()  # delete the old rows first: (drink, ingredient) is unique
-        drink.items = [RecipeItem(ingredient=resolved[_norm(item[2])],
-                                  parts=item[0] * UNITS_ML[item[1]] if item[1] in UNITS_ML else None,
-                                  amount=float(item[0]), unit=item[1],
-                                  step=item[3] if len(item) == 4 else "after", position=n)
-                       for n, item in enumerate(spec["ingredients"])]
+        drink.items = [_item(resolved[_norm(item[2])], item, n) for n, item in enumerate(spec["ingredients"])]
     session.commit()
     return report
+
+
+def _item(ing: Ingredient, item: list, position: int) -> RecipeItem:
+    """[amount, unit, name(, step)] -> a recipe line: parts as they are, ml / cl / oz as ml
+    parts (amount kept as written), counted units not part of the mix."""
+    amount, unit = float(item[0]), item[1]
+    step = item[3] if len(item) == 4 else "after"
+    if unit == "parts":
+        return RecipeItem(ingredient=ing, parts=amount, amount=None, unit="", step=step, position=position)
+    return RecipeItem(ingredient=ing, parts=amount * UNITS_ML[unit] if unit in UNITS_ML else None,
+                      amount=amount, unit=unit, step=step, position=position)
 
 
 def _is_ancestor(candidate: Ingredient, of: Ingredient) -> bool:

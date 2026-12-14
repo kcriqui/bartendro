@@ -9,7 +9,10 @@ redistributed). Load it with `bartendro-db load-recipes` or Admin > Drinks.
 
 The loader matches existing ingredients by name or alias, links brands (Kahlua -> Coffee Liqueur)
 and `generic` children, and matches drinks by name or alias (old names stay as aliases, so loading
-into an older database doesn't duplicate). Classic drinks pour their recipe total (`size_ml`).
+into an older database doesn't duplicate). Amounts are whole-number parts (ratios), like the old
+bot's recipes, so every drink pours the bot's glass size (option `drink_size`). They were written
+in ml from the specs and converted exactly on 2026-12-13 (a Margarita's 50 / 20 / 15 ml is
+10 : 4 : 3); `load-recipes --update` converts bundled drinks already in a database.
 "One step away" (load a bottle / get something on hand) and `suggest N` (beam-search bottle
 planner) help choose what to load.
 

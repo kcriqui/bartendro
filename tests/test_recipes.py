@@ -43,14 +43,16 @@ def test_bundled_file_is_valid_and_simple():
     manual = {i["name"] for i in data["ingredient"] if i.get("manual")}
     for d in data["drink"]:
         # the bot pours a few liquids; the guest does the rest by hand, before or after
-        pumped = [(a, u, n) for a, u, n, *_ in d["ingredients"] if u in recipes.UNITS_ML and n not in manual]
+        pumped = [(a, u, n) for a, u, n, *_ in d["ingredients"] if u in recipes.MIX_UNITS and n not in manual]
         assert 1 <= len(pumped) <= 8 and len(d["ingredients"]) >= 2, d["name"]
         after = [n for a, u, n, *s in d["ingredients"]
-                 if (u not in recipes.UNITS_ML or n in manual) and s != ["before"]]
+                 if (u not in recipes.MIX_UNITS or n in manual) and s != ["before"]]
         assert pumped, d["name"]
-        assert 45 <= sum(a * recipes.UNITS_ML[u] for a, u, _ in pumped) <= 250, d["name"]
+        # ratios like the old bot's recipes: whole-number parts, poured at the bot's glass size
+        mix = [(a, u) for a, u, *_ in d["ingredients"] if u in recipes.MIX_UNITS]
+        assert all(u == "parts" and isinstance(a, int) for a, u in mix), d["name"]
         for _a, u, n, *_ in d["ingredients"]:
-            if u not in recipes.UNITS_ML and u not in PUMP_ML:
+            if u not in recipes.MIX_UNITS and u not in PUMP_ML:
                 assert n in manual, (d["name"], n)  # leaves, wedges, ice: never pumped
         text = (d.get("instructions", "") + " " + d.get("description", "")).lower()
         for word in ("shake ", "strain", "blend"):
@@ -68,9 +70,9 @@ def test_sazerac(session):
     saz = drink(session, "Sazerac")
     measured = [(i.ingredient.name, i.parts) for i in saz.items if i.parts is not None]
     counted = [(i.ingredient.name, i.hand_text, i.step) for i in saz.items if i.parts is None]
-    assert measured == [("Whiskey, Rye", 60), ("Simple Syrup", 7.5)]
+    assert measured == [("Whiskey, Rye", 8), ("Simple Syrup", 1)]
     assert counted == [("Absinthe", "1 dash", "before"), ("Bitters, Peychaud's", "3 dashes", "after")]
-    assert saz.size_ml == 68 and "absinthe" in saz.instructions.lower()
+    assert saz.size_ml is None and "absinthe" in saz.instructions.lower()  # the bot's glass size
     session.add_all([Dispenser(number=1, ingredient=ing(session, "Whiskey, Rye")),
                      Dispenser(number=2, ingredient=ing(session, "Simple Syrup"))])
     session.commit()
@@ -115,8 +117,8 @@ def test_ice_and_both_sazeracs(session):
     first = screwdriver.items[0]
     assert (first.ingredient.name, first.by_hand, first.step, first.hand_text) == \
         ("Ice", True, "before", "fill the glass with")
-    assert first.parts is None  # ice isn't part of the mix: still 150 ml poured
-    assert screwdriver.size_ml == 150
+    assert first.parts is None  # ice isn't part of the mix
+    assert screwdriver.size_ml is None
     neat, rocks = drink(session, "Sazerac"), drink(session, "Sazerac, on the Rocks")
     assert "Ice" not in {i.ingredient.name for i in neat.items}
     assert [i.ingredient.name for i in rocks.items if i.step == "before"] == ["Absinthe", "Ice"]
@@ -133,7 +135,7 @@ def test_muddled_drinks_have_before_steps(session):
         [("Lime", "4 wedges"), ("Sugar", "2 tsp"), ("Ice, Crushed", "fill the glass with")]
     wr = drink(session, "White Russian")
     cream = next(i for i in wr.items if i.ingredient.name == "Half and Half")
-    assert cream.pumpable and cream.parts == 30 and cream.step == "after"  # pumped or by hand
+    assert cream.pumpable and cream.parts == 3 and cream.step == "after"  # pumped or by hand
     assert not ing(session, "Half and Half").manual and not ing(session, "Half and Half").on_hand
 
 
@@ -143,9 +145,9 @@ def test_load_into_empty_database(session):
     assert report.counts["drinks added"] == n
     screwdriver = drink(session, "Screwdriver")
     assert screwdriver.source == "classics" and screwdriver.popular and screwdriver.glass == "highball"
-    assert screwdriver.size_ml == 150 and drink(session, "Godmother").size_ml == 70
+    assert screwdriver.size_ml is None and drink(session, "Godmother").size_ml is None
     assert [(i.ingredient.name, i.parts, i.amount, i.unit) for i in screwdriver.items] == \
-        [("Ice", None, 1, "fill"), ("Vodka", 50, 50, "ml"), ("Orange Juice", 100, 100, "ml")]
+        [("Ice", None, 1, "fill"), ("Vodka", 1, None, ""), ("Orange Juice", 2, None, "")]
     assert ing(session, "Whiskey, Scotch").generic is ing(session, "Whiskey")
     # loading again changes nothing
     again = recipes.load(session)
@@ -159,13 +161,14 @@ def test_update_refreshes_only_classics(session):
     d = drink(session, "Screwdriver")
     d.items[1].parts = 99
     d.description = "changed"
+    d.size_ml = 150  # as loaded before the bundled drinks were ratios
     session.commit()
     recipes.load(session)  # without update: left alone
     assert drink(session, "Screwdriver").description == "changed"
     report = recipes.load(session, update=True)
     assert report.counts["drinks updated"] == len(recipes.read()["drink"])
     d = drink(session, "Screwdriver")
-    assert d.description != "changed" and d.items[1].parts == 50
+    assert d.description != "changed" and d.items[1].parts == 1 and d.size_ml is None
 
 
 def test_load_into_imported_old_database(session):
