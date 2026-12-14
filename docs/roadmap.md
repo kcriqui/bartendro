@@ -28,6 +28,8 @@ Python 3.11: keep the code 3.11-compatible. One codebase, per-bot config.
    (hotspot, captive menu, the time from the tablet; the router's clock chip isn't usable yet): [plan](plans/2026-12-12-offline-party-network-and-clock.md).
    Includes SD-card protection and the kiosk for the Waveshare 10.1" screen
    ([project-notes.md](project-notes.md#pi-model-and-performance-2026-10-02)).
+   To do: document and simplify setting up a bot on a new SD card (ideally Raspberry Pi Imager,
+   then one script), with the login user `bartendro`.
 
 Then: small-pour tuning with real pumps and a scale ([recipes.md](recipes.md#small-pours)), per-pump
 dispenser LEDs ([project-notes.md](project-notes.md#dispenser-leds-2026-10-31)), and the UI ideas in

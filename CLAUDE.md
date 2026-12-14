@@ -26,6 +26,7 @@ Private (`.claude/memory/`, not on GitHub):
 - [Decisions](.claude/memory/decisions.md) - personal / operational decisions and why, what's in public history
 - [Operations](.claude/memory/operations.md) - working with Kevin, NAS access, the hosted demo, redeploying, the log watcher
 - [Demo logs](.claude/memory/demo-logs.md) - what the demo's access logs have shown
+- [Bring-up log](.claude/memory/bring-up-log.md) - first real-hardware work 2026-12-11..13: pump tests, router, RTC, hotspot
 
 Public (`docs/`):
 - [docs/roadmap.md](docs/roadmap.md) - goal and milestones
