@@ -248,5 +248,6 @@ anyone on the party Wi-Fi.
    No dispensers found: check `i2cdetect -y -a 1 0x04 0x04` (in /usr/sbin) shows the router,
    and the router's power.
 4. **Power:** `vcgencmd get_throttled` should say `throttled=0x0`. Anything else means the Pi's
-   supply sagged (under-voltage) or it overheated.
+   supply sagged (under-voltage) or it overheated. The web app watches this too: a yellow "Power"
+   warning on the Admin pages, and each event in Admin > Log, kept across reboots.
 5. **Still stuck:** start it by hand with `--verbose` to see every exchange with the hardware.

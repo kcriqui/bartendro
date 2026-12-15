@@ -20,6 +20,7 @@ from ..bot import Bot
 from ..db import open_db
 from ..hw.connect import ConnectError, open_driver
 from ..hw.driver import DriverError
+from ..hw.power import Watcher as PowerWatcher
 from ..hw.router import RouterError
 
 log = logging.getLogger("bartendro")
@@ -92,10 +93,17 @@ def main(argv=None) -> int:
                 log.warning("config says %d dispensers but %d were found", hw.dispensers, driver.count())
             bot = Bot(driver, sessions)
             bot.start()
+            power = None
+            if not simulate:
+                power = PowerWatcher(busy=lambda: bot.status()["busy"])
+                if power.start():
+                    log.info("watching the Pi's power (under-voltage) flags")
+                else:
+                    power = None
             app = create_app(bot, cfg.name, banner=args.banner, allow_uploads=not args.no_uploads,
                              reload_templates=args.dev,
                              access_log=Path(args.access_log) if args.access_log else None,
-                             sim_controls=not args.sim_view_only, event_log=event_log)
+                             sim_controls=not args.sim_view_only, event_log=event_log, power=power)
             uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips="*",
                         log_level="debug" if args.verbose else "info")
     except (ConnectError, RouterError, DriverError) as e:

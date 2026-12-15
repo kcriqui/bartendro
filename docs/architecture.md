@@ -81,6 +81,14 @@ its packet and retry counts, discoveries, resets, errors with tracebacks); rotat
 old files kept. Admin Log page: "Errors and events", newest first, an errors-only filter, and
 `/admin/events.log` downloads the whole log. For looking into a bot that misbehaved at a party.
 
+**Power watch (`hw/power.py`, 2026-12-15)** - on a real Pi, `bartendro-web` reads the firmware's
+power flags (`vcgencmd get_throttled`; the kernel's `rpi_volt` sensor if there's no vcgencmd) every
+5 s and logs each change to the event log: under-voltage, CPU speed capped, throttled, temperature
+limit, when each starts (with "while pouring" if a pour was running), ends, or happened between two
+reads, and at start anything that already happened since boot. The system journal is in memory and
+lost at reboot; the event log is kept. While any flag is set since the Pi started, every Admin page
+shows a yellow "Power" warning. Not on simulated pumps or the hosted demo.
+
 **Simulator page (`/sim`, 2026-10-31)** - only when the pumps are simulated (`--sim N`): the
 dispensers 3 wide (Kevin's bots are 3 x 5, `SIM_COLUMNS`) with their LEDs animated using the
 firmware's own patterns and timing (copied from `firmware/dispenser/led.c` into `static/sim.js`),

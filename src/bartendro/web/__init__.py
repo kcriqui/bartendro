@@ -50,6 +50,7 @@ from ..db.menu import (
 )
 from ..db.models import Dispenser, Drink, Ingredient, Kind, Party, PartyDrink, PourLog, RecipeItem, utcnow
 from ..hw.driver import TICKS_PER_ML
+from ..hw.power import Watcher as PowerWatcher
 from .theme import DEFAULTS as THEME_DEFAULTS
 from .theme import theme_css
 from .theme import valid as valid_color
@@ -160,7 +161,7 @@ class PreviewRequest(BaseModel):
 def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = None,
                banner: str = "", allow_uploads: bool = True, reload_templates: bool = False,
                access_log: Path | None = None, sim_controls: bool = True,
-               event_log: Path | None = None) -> FastAPI:
+               event_log: Path | None = None, power: PowerWatcher | None = None) -> FastAPI:
     """`uploads`: folder for party logos (default: "uploads" next to the database).
     `banner`: a line shown on every page (the hosted demo bot: "simulated pumps").
     `allow_uploads=False`: no logo uploads (a copy that's open to the internet).
@@ -239,7 +240,8 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             response = templates.TemplateResponse(request, name, {
                 "v": v, "bot_name": bot_name, "status": guest_event(bot.status()), "opts": opts, "amount": amount,
                 "version": __version__, "nav": nav, "party": party, "theme_css": theme_css(party),
-                "banner": banner, "allow_uploads": allow_uploads, "sim": sim is not None, **ctx})
+                "banner": banner, "allow_uploads": allow_uploads, "sim": sim is not None,
+                "power": power.status() if power else None, **ctx})
         preview = request.query_params.get("party")
         if preview is not None and preview.isdigit():
             if int(preview):

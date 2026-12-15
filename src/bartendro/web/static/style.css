@@ -70,7 +70,7 @@ h3 { font-size: 16pt; margin: 1.2em 0 .5em; }
 .btn:disabled { opacity: .5; cursor: default; }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 /* editors: Save / Back / ... float at the bottom of the screen while the form scrolls */
-.action-bar { position: -webkit-sticky; position: sticky; bottom: 0; border-radius: 0 0 6px 6px; z-index: 4; margin: 16px -14px -18px; padding: 10px 14px;
+.action-bar { position: sticky; bottom: 0; border-radius: 0 0 6px 6px; z-index: 4; margin: 16px -14px -18px; padding: 10px 14px;
               background: rgba(255, 255, 255, .96); border-top: 1px solid #ddd; box-shadow: 0 -3px 8px rgba(0,0,0,.06); }
 @media (min-width: 768px) { .action-bar { margin: 16px -22px -24px; padding: 10px 22px; } }
 .btn.toggle[aria-pressed="true"] { background: linear-gradient(var(--go-1), var(--go-2)); color: #fff; border-color: var(--edge); }
@@ -140,6 +140,7 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 .make-buttons { display: flex; gap: 10px; align-items: stretch; margin-top: 6px; }
 .make-buttons .btn { flex: 1; }
 .error { color: var(--bad); font-weight: bold; }
+.power-warning { background: #fcf8e3; border: 1px solid #fbeed5; color: #8a6d3b; padding: 8px 12px; border-radius: 4px; }
 @media (min-width: 768px) {
   .drink-body { grid-template-columns: 5fr 7fr; gap: 30px; }
 }

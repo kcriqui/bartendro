@@ -8,6 +8,11 @@ router board, peristaltic dispensers and AVR firmware (`firmware/`, unchanged). 
 "manhattanbot") on the 3-port mini-router. **Pi 3B+ or Pi 4 only.** Raspberry Pi OS Bookworm,
 Python 3.11: keep the code 3.11-compatible. One codebase, per-bot config.
 
+**A Pi 3B+ (1 GB) should be enough** now that guests use tablets and phones and the bot needs no
+screen of its own (no Chromium kiosk on the Pi). On a Pi 4 (2026-12-15) the web app uses about
+90 MB and the whole system (Bookworm Lite, hotspot, USB Wi-Fi) about 240 MB, idling at ~1% CPU.
+Not yet run on a 3B+: try it, and watch for under-voltage on the router's 5 V with pumps running.
+
 ## Milestones
 
 1. **Hardware layer + `bartendro-hw` CLI** - code done 2026-10-01, tested only in the simulator
