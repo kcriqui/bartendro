@@ -200,6 +200,10 @@ def test_admin_drink_edit(env):
     assert "House specials" in client.get("/admin/drinks").text
     page = client.get(f"/admin/drink/{drink_id}").text
     assert 'value="3"' in page and "<option selected>oz</option>" in page
+    template = page.split('id="row-template"')[1]  # new rows follow an ml recipe's unit...
+    assert "<option selected>ml</option>" in template
+    new = client.get("/admin/drink/new").text  # ...and are parts otherwise
+    assert "<option selected>parts</option>" in new.split('id="row-template"')[1]
     # duplicate: a switched-off copy to edit
     r = client.post(f"/admin/drink/{drink_id}/duplicate", follow_redirects=False)
     copy_id = int(r.headers["location"].rsplit("/", 1)[1])
@@ -208,6 +212,11 @@ def test_admin_drink_edit(env):
         assert copy.name == "Screwdriver Deluxe (copy)" and not copy.enabled and len(copy.items) == 3
     assert client.post(f"/admin/drink/{drink_id}", data={
         "name": "X", **rows(("Vodka", "lots", "ml"))}).status_code == 400
+    r = client.post(f"/admin/drink/{drink_id}", data={  # parts + ml: 2 parts + 30 ml would be 2 : 30
+        "name": "X", **rows(("Vodka", "2", "parts"), ("Orange Juice", "30", "ml"), ("Vodka", "3", "dash"))})
+    assert r.status_code == 400 and "not both" in r.json()["error"]
+    with sessions() as s:
+        assert s.get(Drink, drink_id).name == "Screwdriver Deluxe"  # nothing saved
     client.post(f"/admin/drink/{drink_id}", data={"delete": "1"})
     with sessions() as s:
         assert s.get(Drink, drink_id) is None
@@ -219,18 +228,24 @@ def test_drink_preview(env):
         {"ingredient": "Vodka", "amount": "45", "unit": "ml"},
         {"ingredient": "Orange Juice", "amount": "90", "unit": "ml"},
         {"ingredient": "Angostura", "amount": "2", "unit": "dash"},
-        {"ingredient": "Mystery Syrup", "amount": "1", "unit": "parts"},
+        {"ingredient": "Mystery Syrup", "amount": "30", "unit": "ml"},
         {"ingredient": "Ice", "amount": "", "unit": "fill", "step": "before"},
         {"ingredient": "Gin", "amount": "x", "unit": "ml"}]}).json()
     how = {l["ingredient"]: l["how"] for l in data["lines"]}
     assert how["Vodka"] == "pump" and how["Orange Juice"] == "pump"
     assert how["Mystery Syrup"] == "new" and how["Ice"] == "new"
-    assert data["size_ml"] == 135 and data["errors"] == ["Gin: amount 'x' isn't a number"]
+    # the glass the pour uses (option drink_size, 150), not the ml lines' total (165)
+    assert data["size_ml"] == 150 and data["errors"] == ["Gin: amount 'x' isn't a number"]
     vodka_ml = next(l["ml"] for l in data["lines"] if l["ingredient"] == "Vodka")
-    assert data["abv"] == pytest.approx(100 * vodka_ml * 0.4 / 135, abs=0.1)
+    assert vodka_ml == pytest.approx(150 * 45 / 165, abs=0.1)
+    assert data["abv"] == pytest.approx(100 * vodka_ml * 0.4 / 150, abs=0.1)
     assert data["std_drinks"] == pytest.approx(vodka_ml * 0.4 * 0.789 / 14, abs=0.01)
     with env[3]() as s:  # nothing was saved
         assert s.scalar(select(Ingredient).where(Ingredient.name == "Mystery Syrup")) is None
+    mixed = client.post("/api/drink-preview", json={"size_ml": 120, "rows": [
+        {"ingredient": "Vodka", "amount": "2", "unit": "parts"},
+        {"ingredient": "Orange Juice", "amount": "30", "unit": "ml"}]}).json()
+    assert mixed["size_ml"] == 120 and len(mixed["errors"]) == 1 and "not both" in mixed["errors"][0]
 
 
 def test_admin_drink_list_states(env):

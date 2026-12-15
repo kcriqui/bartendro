@@ -238,16 +238,17 @@ const Bartendro = (() => {
       if (b) { b.closest("tr").remove(); refresh(); }
     });
     const HOW = { pump: "pumped", hand: "by hand", missing: "not available now", new: "new ingredient" };
-    let timer;
+    let timer, problems = [];
     async function refresh() {
       const rows = [...table.querySelectorAll("tr.ing-row")].map((tr) => ({
         ingredient: tr.querySelector("[name=ing_name]").value, amount: tr.querySelector("[name=amount]").value,
         unit: tr.querySelector("[name=unit]").value, step: tr.querySelector("[name=step]").value,
       })).filter((r) => r.ingredient.trim());
-      if (!rows.length) { preview.textContent = ""; return; }
+      if (!rows.length) { preview.textContent = ""; problems = []; return; }
       const size = form.querySelector("[name=size_ml]").value;
       try {
         const data = await post("/api/drink-preview", { rows, size_ml: size ? +size : null });
+        problems = data.errors;
         preview.innerHTML = "";
         const head = document.createElement("div");
         head.textContent = `Pours ${amount(data.size_ml)}: ${data.abv}% ABV, ` +
@@ -271,6 +272,13 @@ const Bartendro = (() => {
         }
       } catch (err) { preview.textContent = err.message; }
     }
+    form.addEventListener("submit", (e) => {  // the server refuses these too, as a bare error page
+      const btn = e.submitter;  // only Save: Delete and Duplicate don't use the rows
+      if (problems.length && (!btn || (!btn.name && !btn.hasAttribute("formaction")))) {
+        e.preventDefault();
+        preview.scrollIntoView({ block: "center" });
+      }
+    });
     form.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(refresh, 300); });
     form.addEventListener("change", () => { clearTimeout(timer); timer = setTimeout(refresh, 100); });
     refresh();

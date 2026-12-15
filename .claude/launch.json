@@ -49,20 +49,10 @@
     },
     {
       "name": "bartendro-demo-copy",
-      "runtimeExecutable": "bartendro-web",
+      "runtimeExecutable": "bash",
       "runtimeArgs": [
-        "--sim",
-        "15",
-        "--start-from",
-        "deploy/demo-bot.db",
-        "--db",
-        "build/sim-test/demo.db",
-        "--port",
-        "8093",
-        "--host",
-        "127.0.0.1",
-        "--no-uploads",
-        "--dev"
+        "-c",
+        "mkdir -p build/sim-test && exec .venv/bin/bartendro-web --sim 15 --start-from deploy/demo-bot.db --db build/sim-test/demo.db --port 8093 --host 127.0.0.1 --no-uploads --dev"
       ],
       "port": 8093
     }

@@ -2,7 +2,10 @@
 {% set tab = "drinks" %}
 {% block title %}{{ drink.name or "New drink" }} - {{ bot_name }}{% endblock %}
 {% block admin %}
-{% macro row(name="", amount="", unit="ml", step="after") %}
+{# new rows use the recipe's mix unit: parts (ratios, like the old bot), or ml / cl / oz if it has those #}
+{% set ml_line = drink.items | selectattr("parts") | selectattr("unit") | first %}
+{% set mix_unit = ml_line.unit if ml_line else "parts" %}
+{% macro row(name="", amount="", unit=mix_unit, step="after") %}
 <tr class="ing-row">
   <td><input name="ing_name" list="ingredient-list" value="{{ name }}" placeholder="ingredient" aria-label="ingredient"></td>
   <td><input name="amount" class="short" inputmode="decimal" value="{{ amount }}" aria-label="amount"></td>
@@ -21,7 +24,8 @@
   <label>Description <textarea name="description" rows="2">{{ drink.description or '' }}</textarea></label>
 
   <h3>Ingredients</h3>
-  <p class="hint">Amounts in ml / cl / oz, or "parts" of the mix. Counted units (dash, leaf, wedge, fill...)
+  <p class="hint">Amounts in "parts" of the mix (ratios, poured at the glass size), or all in ml / cl / oz -
+    not both. Counted units (dash, leaf, wedge, fill...)
     and ingredients that are never pumped are added by the guest - "before" or "after" the pour.
     Bitters, absinthe or half and half are pumped if they're on a pump, else added by hand.</p>
   <table class="grid" id="ing-table">

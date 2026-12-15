@@ -60,6 +60,9 @@ comment (e.g. "discovery retries are now bounded").
   classics.toml), `menu.py` (what can be made; parts -> ml with strength / tartness;
   `one_bottle_away`, `suggest_bottles` beam search; `display_name` for guest names).
 - Recipes are in parts, scaled to the glass size at pour time, like the old app.
+  A recipe's mix is all parts or all ml / cl / oz (ml count as parts), never both: the drink
+  editor and the recipe loader refuse a mix (`recipes.mixes_parts_and_ml`). Counted units (dash,
+  leaf, fill) aren't part of the mix and go with either. New editor rows default to parts.
 - `db.generation()` goes up on every commit (SQLAlchemy after_commit event).
 
 **Bot (`bot.py`)** - port of mixer.py + fsm.py. One action at a time (a lock; `BusyError`), drink ->

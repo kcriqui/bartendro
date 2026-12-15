@@ -196,7 +196,7 @@ def test_drinks_matched_by_old_name(session):
 
 
 def test_bad_recipe_files(tmp_path):
-    base = '[[ingredient]]\nname = "Vodka"\n'
+    base = '[[ingredient]]\nname = "Vodka"\n[[ingredient]]\nname = "Cola"\n'
     cases = {
         'name = "X"\ningredients = [[50, "pint", "Vodka"]]': "unit",
         'name = "X"\ningredients = [[2, "dash", "Vodka"]]': "nothing for the pumps",
@@ -204,6 +204,7 @@ def test_bad_recipe_files(tmp_path):
         'name = "X"\ningredients = [[50, "ml", "Vodka"], [10, "ml", "vodka"]]': "twice",
         'name = "X"\ningredients = [[-5, "ml", "Vodka"]]': "amount",
         'name = "X"': "needs a name",
+        'name = "X"\ningredients = [[1, "parts", "Vodka"], [90, "ml", "Cola"]]': "not both",
     }
     for body, msg in cases.items():
         f = tmp_path / "bad.toml"

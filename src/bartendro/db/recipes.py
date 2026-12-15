@@ -21,6 +21,14 @@ from .models import HAND_UNITS, STEPS, Drink, Ingredient, Kind, RecipeItem
 SOURCE = "classics"
 UNITS_ML = {"ml": 1.0, "cl": 10.0, "oz": 29.57}  # measured (pumped, or by hand for manual ingredients)
 MIX_UNITS = ("parts", *UNITS_ML)  # part of the mix, scaled to the glass; the bundled file uses parts
+MIXED_UNITS = "use parts or ml / cl / oz for the whole recipe, not both (an ml amount counts as that many parts)"
+
+
+def mixes_parts_and_ml(units) -> bool:
+    """Do these units of a recipe's mix lines use both parts ("parts" or "", as stored) and
+    ml / cl / oz? Every mix line is a share of the glass, so 2 parts + 30 ml would be 2 : 30."""
+    kinds = {"ml" if u in UNITS_ML else "parts" for u in units if u in ("", "parts") or u in UNITS_ML}
+    return len(kinds) > 1
 # HAND_UNITS (dash, leaf, wedge, tsp, ...): counted, always added by the guest
 
 
@@ -82,6 +90,8 @@ def _validate(data: dict, p: Path) -> None:
                 raise RecipeFileError(f"{p}: {d['name']}: bad amount {amount!r}")
             if name.lower() not in names:
                 raise RecipeFileError(f"{p}: {d['name']}: {name!r} is not an [[ingredient]]")
+        if mixes_parts_and_ml(i[1] for i in d["ingredients"]):
+            raise RecipeFileError(f"{p}: {d['name']}: {MIXED_UNITS}")
         if not any(i[1] in MIX_UNITS and i[2].lower() not in manual for i in d["ingredients"]):
             raise RecipeFileError(f"{p}: {d['name']}: nothing for the pumps to pour")
 

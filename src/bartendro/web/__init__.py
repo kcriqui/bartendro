@@ -502,6 +502,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             drink.category = str(form.get("category", "")).strip()
             by_name = {i.name.lower(): i for i in s.scalars(select(Ingredient))}
             rows: dict[int, tuple] = {}
+            mix_units = []
             created = []
             for name, amount, unit, step in zip(form.getlist("ing_name"), form.getlist("amount"),
                                                 form.getlist("unit"), form.getlist("step"), strict=True):
@@ -512,6 +513,10 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                     parts, amt, unit, step = recipes.row_line(str(amount), str(unit), str(step))
                 except ValueError as e:
                     return JSONResponse({"error": f"{name}: {e}"}, status_code=400)
+                if parts is not None:
+                    mix_units.append(unit)
+                    if recipes.mixes_parts_and_ml(mix_units):
+                        return JSONResponse({"error": recipes.MIXED_UNITS}, status_code=400)
                 ing = by_name.get(name.lower())
                 if ing is None:  # new ingredient: a mixer until edited under Ingredients
                     ing = by_name[name.lower()] = Ingredient(name=name, alcoholic=False)
@@ -855,8 +860,9 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                                                                alcoholic=False, manual=False)
                 drink.items.append(RecipeItem(ingredient=ing, ingredient_id=ing.id, parts=parts,
                                               amount=amt, unit=unit, step=step, position=n))
-            measured = sum(i.parts for i in drink.items if i.parts is not None and i.unit in recipes.UNITS_ML)
-            size = req.size_ml or measured or float(options.get(s, "drink_size"))
+            if recipes.mixes_parts_and_ml(i.unit for i in drink.items if i.parts is not None):
+                errors.append(recipes.MIXED_UNITS[0].upper() + recipes.MIXED_UNITS[1:])
+            size = req.size_ml or float(options.get(s, "drink_size"))  # what the pour uses
             amounts = scale_recipe(drink, size)
             pumped, on_hand = pumped_and_on_hand(s, bot.dispenser_count)
             lines = []
