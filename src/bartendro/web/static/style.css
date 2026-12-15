@@ -70,7 +70,7 @@ h3 { font-size: 16pt; margin: 1.2em 0 .5em; }
 .btn:disabled { opacity: .5; cursor: default; }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 /* editors: Save / Back / ... float at the bottom of the screen while the form scrolls */
-.action-bar { position: sticky; bottom: 0; z-index: 4; margin: 16px -14px -18px; padding: 10px 14px;
+.action-bar { position: -webkit-sticky; position: sticky; bottom: 0; border-radius: 0 0 6px 6px; z-index: 4; margin: 16px -14px -18px; padding: 10px 14px;
               background: rgba(255, 255, 255, .96); border-top: 1px solid #ddd; box-shadow: 0 -3px 8px rgba(0,0,0,.06); }
 @media (min-width: 768px) { .action-bar { margin: 16px -22px -24px; padding: 10px 22px; } }
 .btn.toggle[aria-pressed="true"] { background: linear-gradient(var(--go-1), var(--go-2)); color: #fff; border-color: var(--edge); }
@@ -99,9 +99,10 @@ th.sortable[data-dir="desc"]::after { content: " \25BC"; color: var(--heading); 
 .welcome { font-size: 14pt; color: var(--heading); margin: 0 0 6px; }
 /* the party robot as a faded backdrop behind the menus: big, washed out, never in the way */
 .panel, .menu-body { position: relative; isolation: isolate; }
-.panel { overflow: hidden; overflow: clip; }  /* clip: lets .action-bar stick (hidden would not) */
-.robot-bg { position: absolute; z-index: -1; inset: 16px 0; display: flex; justify-content: center;
-            pointer-events: none; opacity: .4; }
+/* No overflow on .panel: any overflow other than visible stops .action-bar from sticking, and
+   overflow: clip is too new for the Fire tablet's browsers. The robot clips itself instead. */
+.robot-bg { position: absolute; z-index: -1; top: 16px; right: 0; bottom: 16px; left: 0; display: flex; justify-content: center;
+            pointer-events: none; opacity: .4; overflow: hidden; }
 /* colours stronger than the black lines, so it reads as colour without fighting the text */
 .robot-bg path[fill="#000"] { fill-opacity: .35; }
 /* the LED sign (party marquee): a dot matrix drawn by app.js */
@@ -144,7 +145,7 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 }
 
 /* lightbox: white box with the tan border ("Now serving your ...") */
-.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex;
+.overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .55); display: flex;
            align-items: center; justify-content: center; z-index: 20; padding: 16px; }
 .overlay-box { background: #fff; border: 12px solid var(--frame); border-radius: 15px; padding: 22px;
                max-width: 520px; width: 100%; text-align: center; }

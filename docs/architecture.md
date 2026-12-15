@@ -137,7 +137,7 @@ commands until the router's reset restarts it.
   "Place cup under spout" pop-up with a big OK (app.js `placeCup`), listing any by-hand steps
   that come before the pour.
 - **Admin:** drink editor with live preview and a floating Save / Back / Duplicate / Delete bar
-  (`.action-bar`, sticky; `.panel` uses `overflow: clip` so it can stick), dispenser cards that
+  (`.action-bar`, sticky; nothing above it may set overflow, so the robot backdrop clips itself), dispenser cards that
   save on change (bottle, Empty line / Prime / Test / Clean, each with a confirm; "N drink(s)"
   opens the drinks that use the bottle; ticks/ml only shows when set), on-hand list, "one step
   away", bottle planner, parties, options, pour log. The Drinks and Ingredients lists sort by

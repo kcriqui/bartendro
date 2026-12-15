@@ -73,7 +73,7 @@
 - [x] Add a “Modify Recipe” header
   Done (2026-12-15): "Edit recipe" ("New recipe" for a new drink).
 - [ ] Eliminate unit column  
-- [ ] Change amount to parts  
+- [x] Change amount to parts  
 - [x] Eliminate by hand column, or make it automatic as it’s defined in ingredients
   Done: whether a line is pumped or added by hand is now worked out when the drink is poured (on a pump: pumped; never-on-a-pump ingredients, or not on a pump but on hand: by hand). The column now only says when a by-hand line goes in: before or after the pour.
     - [ ] This should be great out and unchangeable if the ingredient is not meant to be added by hand  
