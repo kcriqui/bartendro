@@ -28,7 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 from starlette.datastructures import UploadFile
 
-from .. import __version__, eventlog
+from .. import __version__, eventlog, journal
 from ..bot import Bot, BusyError, CantPourError
 from ..db import generation, options, recipes
 from ..db.menu import (
@@ -161,7 +161,8 @@ class PreviewRequest(BaseModel):
 def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = None,
                banner: str = "", allow_uploads: bool = True, reload_templates: bool = False,
                access_log: Path | None = None, sim_controls: bool = True,
-               event_log: Path | None = None, power: PowerWatcher | None = None) -> FastAPI:
+               event_log: Path | None = None, power: PowerWatcher | None = None,
+               system_log: bool = False) -> FastAPI:
     """`uploads`: folder for party logos (default: "uploads" next to the database).
     `banner`: a line shown on every page (the hosted demo bot: "simulated pumps").
     `allow_uploads=False`: no logo uploads (a copy that's open to the internet).
@@ -663,7 +664,8 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                 .group_by(Ingredient.name).order_by(func.count().desc())).all()
             total = s.scalar(select(func.sum(PourLog.size_ml)).where(PourLog.time >= since)) or 0
             return page(request, "admin/log.html", rows=rows, shots=shots, days=days, total=total,
-                        events=eventlog.entries(event_log, errors_only=bool(errors)), errors=errors)
+                        events=eventlog.entries(event_log, errors_only=bool(errors)), errors=errors,
+                        system_log=system_log)
 
     @app.get("/admin/events.log")
     def admin_events_file():
@@ -673,6 +675,30 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             if f.exists():
                 text += f.read_text(encoding="utf-8", errors="replace")
         return PlainTextResponse(text, headers={"Content-Disposition": 'attachment; filename="bartendro-events.log"'})
+
+    @app.get("/admin/system-log")
+    def admin_system_log(request: Request, boot: int = 0, warnings: int = 0):
+        if not system_log:
+            raise HTTPException(404, "no system log here (simulated pumps)")
+        boots, entries, error = [], [], ""
+        try:
+            boots = journal.boots()
+            entries = journal.entries(boot, warnings_only=bool(warnings))
+        except journal.JournalError as e:
+            error = str(e)
+        return page(request, "admin/system_log.html", boots=boots, entries=entries, error=error, boot=boot,
+                    warnings=warnings, limit=journal.LIMIT)
+
+    @app.get("/admin/system-log.txt")
+    def admin_system_log_file(boot: int = 0):
+        if not system_log:
+            raise HTTPException(404, "no system log here (simulated pumps)")
+        try:
+            text = journal.text(boot)
+        except journal.JournalError as e:
+            raise HTTPException(400, str(e)) from e
+        name = "system-log-this-boot.txt" if boot == 0 else f"system-log-boot{boot}.txt"
+        return PlainTextResponse(text, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     # ------------------------------------------------------------------ parties
 

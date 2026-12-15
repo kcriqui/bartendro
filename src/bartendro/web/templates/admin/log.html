@@ -19,7 +19,8 @@
 <h3 id="events">Errors and events</h3>
 <p>Newest first &middot; {% if errors %}<a href="?days={{ days }}#events">show all</a> &middot; errors only{% else %}all
    &middot; <a href="?days={{ days }}&amp;errors=1#events">errors only</a>{% endif %}
-   &middot; <a href="/admin/events.log">download the whole log</a></p>
+   &middot; <a href="/admin/events.log">download the whole log</a>
+   {% if system_log %}&middot; <a href="/admin/system-log">the Pi's system log</a>{% endif %}</p>
 {% if events %}
 <table class="grid events">
   <tr><th>Time</th><th>Level</th><th>What happened</th></tr>

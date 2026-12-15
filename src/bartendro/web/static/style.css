@@ -178,6 +178,7 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 .pump-buttons { white-space: nowrap; }
 .level-ok { color: var(--ok); } .level-low { color: var(--warn); } .level-out { color: var(--bad); }
 .events td { vertical-align: top; } .events .nowrap { white-space: nowrap; }
+.events .log-text { word-break: break-word; }
 .events .level-warning td { color: var(--warn); } .events .level-error td, .events .level-critical td { color: var(--bad); }
 .events pre { white-space: pre-wrap; font-size: .8em; margin: .3em 0 0; }
 select, input, textarea { font: inherit; color: var(--text); background: #fff; border: 1px solid #ccc;

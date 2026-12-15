@@ -1,0 +1,33 @@
+{% extends "admin/layout.html" %}
+{% set tab = "log" %}
+{% block title %}System log - {{ bot_name }}{% endblock %}
+{% block admin %}
+<p><a href="/admin/log">&larr; Log</a></p>
+<h3>The Pi's system log</h3>
+<p class="hint">Everything the Pi logged: start-up, network, Wi-Fi hotspot, the Bartendro app. To see why
+  the Pi didn't start properly, pick the boot before this one. Earlier boots are only here if the log is
+  kept on the SD card (docs/pi-setup.md).</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p>Boot:
+  {% for b in boots %}
+    {% if b.index == boot %}<b>{% else %}<a href="?boot={{ b.index }}&amp;warnings={{ warnings }}">{% endif %}{%
+      if b.index == 0 %}this boot{% elif b.index == -1 %}previous{% else %}{{ b.index }}{% endif %}{%
+      if b.first %} <span class="muted">({{ b.first[5:16] }})</span>{% endif %}{%
+    if b.index == boot %}</b>{% else %}</a>{% endif %}{% if not loop.last %} &middot;{% endif %}
+  {% else %}this boot only
+  {% endfor %}</p>
+<p>Last {{ limit }} lines, newest first &middot;
+  {% if warnings %}<a href="?boot={{ boot }}">show all</a> &middot; warnings and errors only
+  {% else %}all &middot; <a href="?boot={{ boot }}&amp;warnings=1">warnings and errors only</a>{% endif %}
+  &middot; <a href="/admin/system-log.txt?boot={{ boot }}">download this boot</a></p>
+{% if entries %}
+<table class="grid events">
+  <tr><th>Time</th><th title="time since the Pi started: the clock may only be set later">After start</th><th>Level</th><th>From</th><th>Message</th></tr>
+  {% for e in entries %}<tr class="level-{{ 'error' if e.level in ('emerg', 'alert', 'crit', 'error') else e.level }}">
+    <td class="nowrap">{{ e.time }}</td><td class="nowrap num">{{ e.since_boot }}</td><td>{{ e.level }}</td>
+    <td>{{ e.source }}</td><td class="log-text">{{ e.text }}</td></tr>{% endfor %}
+</table>
+{% elif not error %}
+<p class="muted">Nothing logged{% if warnings %} at warning level or above{% endif %}.</p>
+{% endif %}
+{% endblock %}

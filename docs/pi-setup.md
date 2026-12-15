@@ -251,3 +251,16 @@ anyone on the party Wi-Fi.
    supply sagged (under-voltage) or it overheated. The web app watches this too: a yellow "Power"
    warning on the Admin pages, and each event in Admin > Log, kept across reboots.
 5. **Still stuck:** start it by hand with `--verbose` to see every exchange with the hardware.
+6. **A Pi that sometimes doesn't boot:** keep the system journal on the SD card (it's in memory by
+   default, lost at every reboot), then after a failed boot read it with `journalctl -b -1`
+   (`journalctl --list-boots` lists them), or in Admin > Log > "the Pi's system log" from a tablet:
+
+       sudo mkdir -p /etc/systemd/journald.conf.d /var/log/journal
+       printf "[Journal]\nStorage=persistent\nSystemMaxUse=50M\n" |
+           sudo tee /etc/systemd/journald.conf.d/bartendro-persistent.conf
+       sudo systemd-tmpfiles --create --prefix /var/log/journal
+       sudo systemctl restart systemd-journald
+
+   It only shows boots that got as far as Linux: a failure in the Pi's firmware or at power-on
+   leaves nothing (watch the green LED). Undo it (delete the file and `/var/log/journal`) once the
+   card is made read-only for parties.

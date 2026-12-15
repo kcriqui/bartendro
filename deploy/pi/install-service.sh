@@ -43,6 +43,8 @@ StartLimitIntervalSec=0
 
 [Service]
 User=$RUN_AS
+# read the system journal (Admin > Log > the Pi's system log)
+SupplementaryGroups=systemd-journal
 WorkingDirectory=$REPO
 ExecStart=$REPO/.venv/bin/bartendro-web
 Restart=always

@@ -89,6 +89,14 @@ reads, and at start anything that already happened since boot. The system journa
 lost at reboot; the event log is kept. While any flag is set since the Pi started, every Admin page
 shows a yellow "Power" warning. Not on simulated pumps or the hosted demo.
 
+**System log (`journal.py`, 2026-12-15)** - Admin > Log > "the Pi's system log" shows the Pi's
+journal (`journalctl`) without a laptop: pick a boot (this one, the previous one...), all lines or
+warnings and errors only, the last 500 lines newest first with the time since start-up (the clock
+may only be set later in the boot), and a download of the whole boot. Earlier boots need the
+persistent journal (docs/pi-setup.md). The service gets `SupplementaryGroups=systemd-journal` to
+read it. Only on real hardware: not on simulated pumps or the hosted demo. Like the rest of Admin
+it has no login, so anyone on the bot's Wi-Fi can read it (it shows device names and addresses).
+
 **Simulator page (`/sim`, 2026-10-31)** - only when the pumps are simulated (`--sim N`): the
 dispensers 3 wide (Kevin's bots are 3 x 5, `SIM_COLUMNS`) with their LEDs animated using the
 firmware's own patterns and timing (copied from `firmware/dispenser/led.c` into `static/sim.js`),
