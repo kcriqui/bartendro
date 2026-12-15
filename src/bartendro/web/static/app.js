@@ -31,7 +31,7 @@ const Bartendro = (() => {
 
   let onOverlayClose = null;
   function overlay({ title, text = "", manual = [], spinner = false, bad = false, reset = false, close = false,
-                     autoHide = 0, go = null, goLabel = "Pour", onClose = null }) {
+                     autoHide = 0, go = null, goLabel = "Pour", bigGo = false, onClose = null }) {
     onOverlayClose = onClose;
     const o = $("#overlay");
     $("#overlay-title").textContent = title;
@@ -51,6 +51,7 @@ const Bartendro = (() => {
     const goBtn = $("#overlay-go");
     goBtn.hidden = !go;
     goBtn.textContent = goLabel;
+    goBtn.classList.toggle("huge", bigGo);
     goBtn.onclick = go ? () => { onOverlayClose = null; hideOverlay(); go(); } : null;
     o.classList.toggle("bad", bad);
     o.hidden = false;
@@ -58,6 +59,21 @@ const Bartendro = (() => {
     if (autoHide) overlayTimer = setTimeout(hideOverlay, autoHide);
   }
   function hideOverlay() { $("#overlay").hidden = true; }
+  // Before every pour (drinks, tasters, shots): one pop-up with a big OK, plus any by-hand steps
+  // that come first (ice, muddled mint) so the guest gets one pop-up, not two.
+  function placeCup(go, { manual = [], instructions = "" } = {}) {
+    const text = manual.length
+      ? `${instructions ? instructions + " " : ""}Then put the glass under the spout.`
+      : "Put your glass under the spout, then press OK.";
+    overlay({ title: manual.length ? "Get your glass ready" : "Place cup under spout", text, manual,
+              close: true, go, goLabel: "OK", bigGo: true });
+  }
+  document.addEventListener("click", (e) => {  // shots: data-cup-post="/api/shot/3"
+    const btn = e.target.closest("[data-cup-post]");
+    if (!btn) return;
+    e.preventDefault();
+    placeCup(() => post(btn.dataset.cupPost).catch((err) => toast(err.message)));
+  });
 
   // ------------------------------------------------------------------ API
   async function post(url, body) {
@@ -157,15 +173,19 @@ const Bartendro = (() => {
   function drinkPage() {
     const sec = $(".drink");
     const id = sec.dataset.drink, step = +sec.dataset.step, max = +sec.dataset.max, steps = +sec.dataset.steps;
-    let size = +sec.dataset.size, strength = 0, plan = null;
+    let size = +sec.dataset.size, strength = 0, tartness = 0, plan = null;
     const strengthNames = { "-2": "much weaker", "-1": "weaker", "0": "normal", "1": "stronger", "2": "much stronger" };
+    const tartnessNames = { "-2": "much sweeter", "-1": "sweeter", "0": "normal", "1": "tarter", "2": "much tarter" };
+    const stepName = (names, n) => names[n] || (n > 0 ? `+${n}` : `${n}`);
 
     async function refresh() {
       const sizeText = $("#size-text");
       if (sizeText) sizeText.textContent = amount(size);
       const st = $("#strength-text");
-      if (st) st.textContent = strengthNames[strength] || (strength > 0 ? `+${strength}` : `${strength}`);
-      const res = await fetch(`/api/drink/${id}/plan?size_ml=${size}&strength=${strength}`);
+      if (st) st.textContent = stepName(strengthNames, strength);
+      const tt = $("#tartness-text");
+      if (tt) tt.textContent = stepName(tartnessNames, tartness);
+      const res = await fetch(`/api/drink/${id}/plan?size_ml=${size}&strength=${strength}&tartness=${tartness}`);
       const data = await res.json();
       const err = $("#plan-error");
       if (!res.ok) { err.textContent = data.error || "can't make this now"; err.hidden = false; $("#make").disabled = true; return; }
@@ -190,25 +210,27 @@ const Bartendro = (() => {
       const b = e.target.closest("[data-adjust]");
       if (!b) return;
       const dir = +b.dataset.dir;
+      const clamp = (n) => Math.min(steps, Math.max(-steps, n));
       if (b.dataset.adjust === "size") size = Math.min(max, Math.max(step, size + dir * step));
-      else strength = Math.min(steps, Math.max(-steps, strength + dir));
+      else if (b.dataset.adjust === "tartness") tartness = clamp(tartness + dir);
+      else strength = clamp(strength + dir);
       refresh();
     });
 
     async function make(ml) {
       const btn = $("#make");
       btn.disabled = true;
-      try { await post(`/api/drink/${id}/make`, { size_ml: ml, strength }); }
+      try { await post(`/api/drink/${id}/make`, { size_ml: ml, strength, tartness }); }
       catch (err) { toast(err.message); }
       finally { btn.disabled = false; }
     }
-    // Drinks with a before-pour step (absinthe rinse, muddled mint) get a checklist first.
+    // "Place cup under spout" first; drinks with a before-pour step (ice, muddled mint) list it
+    // there too. A pumped first stage (absinthe rinse) asks for the by-hand steps between stages.
     function confirmThen(ml) {
-      if (plan && plan.before.length && !plan.pre_pumps.length) {  // else: asked between the stages
-        overlay({ title: "First, by hand", text: plan.instructions, manual: plan.before, close: true,
-                  go: () => make(ml) });
+      if (plan && plan.before.length && !plan.pre_pumps.length) {
+        placeCup(() => make(ml), { manual: plan.before, instructions: plan.instructions });
       } else {
-        make(ml);
+        placeCup(() => make(ml));
       }
     }
     $("#make").addEventListener("click", () => confirmThen(size));
@@ -218,11 +240,55 @@ const Bartendro = (() => {
   }
 
   // --------------------------------------------------------------- admin helpers
-  function filterTable(inputSel, tableSel) {  // type to hide rows (data-filter = searchable text)
+  // Type to hide rows (data-filter = searchable text); an optional toggle button shows only rows
+  // with data-ok (e.g. drinks that can be made now).
+  function filterTable(inputSel, tableSel, onlySel = null) {
     const input = $(inputSel), rows = document.querySelectorAll(`${tableSel} tr[data-filter]`);
-    input.addEventListener("input", () => {
+    const only = onlySel && $(onlySel);
+    const apply = () => {
       const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-      for (const tr of rows) tr.hidden = !words.every((w) => tr.dataset.filter.includes(w));
+      const okOnly = only && only.getAttribute("aria-pressed") === "true";
+      for (const tr of rows) {
+        tr.hidden = !words.every((w) => tr.dataset.filter.includes(w)) || (okOnly && !("ok" in tr.dataset));
+      }
+    };
+    input.addEventListener("input", apply);
+    if (only) only.addEventListener("click", () => {
+      only.setAttribute("aria-pressed", only.getAttribute("aria-pressed") === "true" ? "false" : "true");
+      apply();
+    });
+  }
+
+  // Click a column heading to sort by it (again: reverse). Cells sort by data-sort if set, else
+  // by a tick box's state, a number, or the text. Headings with data-nosort are left alone.
+  function sortableTable(tableSel) {
+    const table = $(tableSel), body = table.tBodies[0];
+    const heads = [...table.querySelectorAll("th")];
+    const key = (tr, i) => {
+      const td = tr.cells[i];
+      if (!td) return "";
+      if (td.dataset.sort !== undefined) return td.dataset.sort.toLowerCase();
+      const box = td.querySelector("input[type=checkbox]");
+      if (box) return box.checked ? 0 : 1;  // ticked first
+      const text = td.textContent.trim().toLowerCase();
+      const num = parseFloat(text);
+      return text !== "" && !Number.isNaN(num) && /^[\d.\-]/.test(text) ? num : text;
+    };
+    heads.forEach((th, i) => {
+      if ("nosort" in th.dataset) return;
+      th.classList.add("sortable");
+      th.addEventListener("click", () => {
+        const dir = th.dataset.dir === "asc" ? "desc" : "asc";
+        heads.forEach((h) => delete h.dataset.dir);
+        th.dataset.dir = dir;
+        const rows = [...body.rows].filter((tr) => !tr.querySelector("th"));
+        rows.sort((a, b) => {
+          const x = key(a, i), y = key(b, i);
+          const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+          return dir === "asc" ? c : -c;
+        });
+        for (const tr of rows) body.appendChild(tr);
+      });
     });
   }
 
@@ -290,16 +356,25 @@ const Bartendro = (() => {
       let last = bottle.value;
       async function save() {
         try {
-          const data = await post(`/api/dispenser/${n}`, { ingredient: bottle.value, ticks_per_ml: cal.value ? +cal.value : null });
+          const data = await post(`/api/dispenser/${n}`, { ingredient: bottle.value, ticks_per_ml: cal && cal.value ? +cal.value : null });
           last = bottle.value = data.ingredient;
-          card.querySelector(".pump-makes").textContent = data.ingredient ? `${data.makes} drink(s)` : "";
+          const makes = card.querySelector(".pump-makes"), ul = makes.querySelector("ul");
+          makes.hidden = !data.ingredient;
+          makes.querySelector("summary").textContent = `${data.makes} drink(s)`;
+          ul.innerHTML = "";
+          for (const d of data.drinks) {  // each opens the drink editor
+            const a = document.createElement("a");
+            a.href = `/admin/drink/${d.id}`;
+            a.textContent = d.name;
+            ul.appendChild(document.createElement("li")).appendChild(a);
+          }
           $("#menu-count").textContent = data.menu;
           card.classList.add("saved");
           setTimeout(() => card.classList.remove("saved"), 1500);
         } catch (err) { toast(err.message); bottle.value = last; }
       }
       bottle.addEventListener("change", save);
-      cal.addEventListener("change", save);
+      if (cal) cal.addEventListener("change", save);
     }
   }
 
@@ -377,5 +452,5 @@ const Bartendro = (() => {
 
   showStatus(window.BARTENDRO.status);
   connect();
-  return { drinkPage, drinkEditor, filterTable, pumpCards, toast, post };
+  return { drinkPage, drinkEditor, filterTable, sortableTable, pumpCards, toast, post };
 })();

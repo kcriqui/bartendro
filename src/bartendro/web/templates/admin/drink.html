@@ -19,6 +19,7 @@
 {% if created %}<p class="hint">New ingredient(s): <b>{{ created }}</b> - added as mixers; set ABV / booze
   under <a href="/admin/ingredients">Ingredients</a> if needed.</p>{% endif %}
 {% set action = "/admin/drink/" ~ (drink.id if drink.id else "new") %}
+<h2>{{ "Edit recipe" if drink.id else "New recipe" }}</h2>
 <form method="post" action="{{ action }}" class="form" id="drink-form">
   <label>Name <input name="name" value="{{ drink.name }}" required autofocus></label>
   <label>Description <textarea name="description" rows="2">{{ drink.description or '' }}</textarea></label>
@@ -54,11 +55,11 @@
   <datalist id="category-list">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>
   <label>Sort as <input name="sort_name" value="{{ drink.sort_name or '' }}" placeholder="(name)"></label>
   <label class="check"><input type="checkbox" name="enabled" {% if drink.enabled %}checked{% endif %}> On the menu</label>
-  <label class="check"><input type="checkbox" name="popular" {% if drink.popular %}checked{% endif %}> In "the essentials"</label>
+  <label class="check"><input type="checkbox" name="popular" {% if drink.popular %}checked{% endif %}> In "Our Favorites"</label>
 
-  <div class="button-row">
+  <div class="button-row action-bar">
     <button class="btn primary">Save</button>
-    <a class="btn plain" href="/admin/drinks">Cancel</a>
+    <a class="btn plain" href="/admin/drinks">Back</a>
     {% if drink.id %}<button class="btn plain" formaction="/admin/drink/{{ drink.id }}/duplicate">Duplicate</button>
     <button class="btn danger" name="delete" value="1" data-confirm="Delete {{ drink.name }}?">Delete</button>{% endif %}
   </div>

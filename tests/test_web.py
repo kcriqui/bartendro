@@ -63,7 +63,7 @@ def test_pages_render(env):
         r = client.get(url)
         assert r.status_code == 200, url
     menu = client.get("/").text
-    assert "Testbot" in menu and "the essentials" in menu and "the menu" in menu
+    assert "Testbot" in menu and "Our Favorites" in menu and "Cocktail Categories" in menu
     assert '/menu/vodka' in menu and '/menu/all' in menu
     everything = client.get("/menu/all").text
     assert "Black Russian" in everything
@@ -366,7 +366,7 @@ def test_parties(env, tmp_path):
     menu = client.get(f"/?party={pid}").text
     assert title in menu and "Tip your robot!" in menu and "--page: #102030" in menu
     assert f"/uploads/{logo}" in menu and 'class="robot-bg' in menu  # banner on top, robot behind
-    essentials = menu.split("the essentials")[1].split("the menu")[0]
+    essentials = menu.split("Our Favorites")[1].split("Cocktail Categories")[0]
     assert essentials.index("Cape Cod") < essentials.index("Black Russian")  # party order
     assert "Screwdriver" not in essentials  # on the list but not featured
     everything = client.get("/menu/all").text  # cookie keeps the preview
@@ -545,3 +545,42 @@ def test_home_screen_app(env):
     assert '<link rel="manifest" href="/manifest.webmanifest">' in page
     assert client.get("/static/img/app-icon-180.png").status_code == 200
     assert '<meta name="apple-mobile-web-app-title" content="Testbot">' in page
+
+
+def test_davids_ideas(env):
+    """Taster on by default, sweeter / tarter, place-cup pop-up hooks, Pump N, drink lists per
+    pump, Status + can-make filter, editor headings and the floating Save bar."""
+    client, _b, _, sessions = env
+    with sessions() as s:
+        drinks = s.scalars(select(Drink)).all()
+        screwdriver = next(d for d in drinks if d.name == "Screwdriver")
+        plain = next(d for d in drinks if d.items and all(
+            i.parts is None or i.ingredient.kind.value == "other" for i in d.items))
+        screwdriver_id, plain_id = screwdriver.id, plain.id
+    page = client.get(f"/drink/{screwdriver_id}").text  # orange juice is sweet
+    assert 'id="taster"' in page and "Sweet / Tart" in page and "tarter" in page
+    assert "/static/style.css?v=" in page and "/static/app.js?v=" in page  # no stale copies
+    assert "Sweet / Tart" not in client.get(f"/drink/{plain_id}").text
+    sweet = client.get(f"/api/drink/{screwdriver_id}/plan", params={"tartness": -1}).json()
+    tart = client.get(f"/api/drink/{screwdriver_id}/plan", params={"tartness": 1}).json()
+    oj = lambda plan: next(p["ml"] for p in plan["pumps"] if p["ingredient"] == "Orange Juice")
+    assert oj(sweet) > oj(tart)  # tarter = less of the sweet juice
+    assert client.post(f"/api/drink/{screwdriver_id}/make", json={"tartness": 3}).status_code == 400
+    assert "data-cup-post=\"/api/shot/" in client.get("/shots").text
+
+    admin = client.get("/admin").text
+    assert "<b>Pump 1</b>" in admin and "ticks/ml" not in admin
+    assert '<a href="/admin/drink/' in admin.split('class="pump-makes"')[1]
+    r = client.post("/api/dispenser/2", json={"ingredient": "Orange Juice", "ticks_per_ml": 3.1}).json()
+    assert r["makes"] == len(r["drinks"]) >= 1 and {"id", "name"} <= set(r["drinks"][0])
+    assert client.get("/admin").text.count("ticks/ml") == 1  # only the pump that has one
+
+    drinks_page = client.get("/admin/drinks").text
+    assert "<th>Status</th>" in drinks_page and 'id="can-make"' in drinks_page and "data-ok" in drinks_page
+    new = client.get("/admin/drink/new").text
+    assert "<h2>New recipe</h2>" in new and "action-bar" in new and ">Back</a>" in new
+    assert "<h2>Edit recipe</h2>" in client.get(f"/admin/drink/{plain_id}").text
+    ings = client.get("/admin/ingredients").text
+    assert "<th>Type</th>" in ings and "<th>Kind of</th>" in ings and 'id="ingredient-table"' in ings
+    ing = client.get("/admin/ingredient/1").text
+    assert "Kind of <select" in ing and "action-bar" in ing and "<h2>Edit ingredient</h2>" in ing

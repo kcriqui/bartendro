@@ -234,8 +234,10 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                 return f"{ml:.0f} ml" if metric else f"{ml / ML_PER_OZ:.1f} oz"
             path = request.url.path
             nav = "admin" if path.startswith("/admin") else "shots" if path.startswith("/shots") else "drinks"
+            # ?v=: a tablet that cached the old files loads the new ones after an update
+            v = max(int((HERE / "static" / f).stat().st_mtime) for f in ("style.css", "app.js", "led-font.js"))
             response = templates.TemplateResponse(request, name, {
-                "bot_name": bot_name, "status": guest_event(bot.status()), "opts": opts, "amount": amount,
+                "v": v, "bot_name": bot_name, "status": guest_event(bot.status()), "opts": opts, "amount": amount,
                 "version": __version__, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": banner, "allow_uploads": allow_uploads, "sim": sim is not None, **ctx})
         preview = request.query_params.get("party")
@@ -363,7 +365,11 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             if drink is None:
                 return RedirectResponse("/", status_code=303)
             size = drink.size_ml or int(options.get(s, "drink_size"))
+            # sweeter / tarter only does something with a sweet or tart ingredient in the mix
+            tart_or_sweet = any(i.parts is not None and i.ingredient.kind in (Kind.TART, Kind.SWEET)
+                                for i in drink.items)
             return page(request, "drink.html", drink=drink, size=size, size_step=SIZE_STEP_ML,
+                        tart_or_sweet=tart_or_sweet,
                         max_size=size * 2, taster=int(options.get(s, "taster_size")))
 
     @app.get("/shots")
@@ -386,8 +392,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                                     .order_by(Ingredient.name)).all()
             makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count)
             n_makeable = len(makeable)
-            makes = {d.number: sum(1 for x in makeable if uses(x, d.ingredient))
-                     for d in rows if d.ingredient is not None}
+            makes = {d.number: _makes(makeable, d.ingredient) for d in rows if d.ingredient is not None}
             away = one_bottle_away(s, dispenser_count=bot.dispenser_count)
             hand_ids = set(s.scalars(select(RecipeItem.ingredient_id).where(RecipeItem.parts.is_(None))))
             by_hand = s.scalars(select(Ingredient).where(
@@ -399,6 +404,10 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             return page(request, "admin/dispensers.html", rows=rows, ingredients=ingredients,
                         n_makeable=n_makeable, away=away, by_hand=by_hand, makes=makes,
                         all_ingredients=all_ingredients, speeds=speeds, versions=bot.versions())
+
+    def _makes(makeable, ing) -> list[tuple[int, str]]:
+        """(id, name) of the drinks on the menu that use this bottle, by name."""
+        return sorted(((x.id, x.name) for x in makeable if uses(x, ing)), key=lambda t: t[1].lower())
 
     @app.post("/admin/on-hand")
     async def save_on_hand(request: Request):
@@ -826,8 +835,9 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             d.ticks_per_ml = req.ticks_per_ml if req.ticks_per_ml and req.ticks_per_ml > 0 else None
             s.commit()
             makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count)
-            makes = sum(1 for x in makeable if d.ingredient and uses(x, d.ingredient))
-            result = {"ingredient": d.ingredient.name if d.ingredient else "", "makes": makes,
+            makes = _makes(makeable, d.ingredient) if d.ingredient else []
+            result = {"ingredient": d.ingredient.name if d.ingredient else "", "makes": len(makes),
+                      "drinks": [{"id": i, "name": n} for i, n in makes],
                       "menu": len(makeable)}
         if not bot.status()["busy"]:
             with suppress(BusyError):

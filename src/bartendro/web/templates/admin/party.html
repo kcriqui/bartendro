@@ -35,7 +35,7 @@
 
   <h3>Drinks</h3>
   <p class="hint">Tick drinks to give this party its own menu (leave all unticked for every drink).
-    &#9733; = in "the essentials" (up to 4, in "order" order). Drinks that can't be made with the
+    &#9733; = in "Our Favorites" (up to 4, in "order" order). Drinks that can't be made with the
     bottles on the pumps are hidden from guests until they can.</p>
   {% for section, drinks in sections.items() %}
   <h4>{{ section }}</h4>
@@ -44,7 +44,7 @@
     <tr>
       <td><label class="check"><input type="checkbox" name="drink" value="{{ d.id }}" {% if pd %}checked{% endif %}>
         {{ d.name }}</label>{% if d.id not in can %} <span class="muted">can't make now</span>{% endif %}</td>
-      <td><label class="check" title="in the essentials"><input type="checkbox" name="featured" value="{{ d.id }}"
+      <td><label class="check" title="in Our Favorites"><input type="checkbox" name="featured" value="{{ d.id }}"
           {% if pd and pd.featured %}checked{% endif %}> &#9733;</label></td>
       <td><input name="pos{{ d.id }}" class="short" inputmode="numeric" value="{{ pd.position if pd else '' }}"
           placeholder="order" aria-label="order"></td>

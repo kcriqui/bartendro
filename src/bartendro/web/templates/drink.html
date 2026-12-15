@@ -11,7 +11,7 @@
       <p class="serve">{% if drink.glass %}<span class="glass">{{ drink.glass }} glass</span>{% endif %}
         {{ drink.instructions }}</p>
       {% endif %}
-      <div class="subhead">ingredients:</div>
+      <div class="subhead">Ingredients</div>
       <table class="recipe" id="recipe">
         {% for item in drink.items %}
         <tr><td>{{ item.ingredient.name | guest }}</td><td class="num"></td></tr>
@@ -23,7 +23,7 @@
     <div class="stack">
       {% if opts.show_size %}
       <div class="adjust">
-        <div class="adjust-title">size</div>
+        <div class="adjust-title">Size</div>
         <div class="adjust-row">
           <button class="btn" data-adjust="size" data-dir="-1">&minus;</button>
           <span class="adjust-value" id="size-text"></span>
@@ -34,13 +34,24 @@
       {% endif %}
       {% if opts.show_strength and opts.strength_steps > 0 %}
       <div class="adjust">
-        <div class="adjust-title">strength</div>
+        <div class="adjust-title">Strength</div>
         <div class="adjust-row">
           <button class="btn" data-adjust="strength" data-dir="-1">&minus;</button>
           <span class="adjust-value" id="strength-text">normal</span>
           <button class="btn" data-adjust="strength" data-dir="1">+</button>
         </div>
         <div class="adjust-hints"><span>weaker</span><span></span><span>stronger</span></div>
+      </div>
+      {% endif %}
+      {% if opts.show_tartness and opts.strength_steps > 0 and tart_or_sweet %}
+      <div class="adjust">
+        <div class="adjust-title">Sweet / Tart</div>
+        <div class="adjust-row">
+          <button class="btn" data-adjust="tartness" data-dir="-1">&minus;</button>
+          <span class="adjust-value" id="tartness-text">normal</span>
+          <button class="btn" data-adjust="tartness" data-dir="1">+</button>
+        </div>
+        <div class="adjust-hints"><span>sweeter</span><span></span><span>tarter</span></div>
       </div>
       {% endif %}
       <div class="make-buttons">

@@ -110,7 +110,7 @@ commands until the router's reset restarts it.
   on the bot's WiFi can use admin. Kiosk on localhost and phones at the same time.
 - **Look:** the original Bartendro theme by default (colours from `ui/content/static/css/bartendro.css`,
   logo and robot images).
-- **Menu:** "the essentials" (2 rows of 2) + a button per category (`/menu/<section>`) + All drinks.
+- **Menu:** "Our Favorites" (2 rows of 2) + a button per category (`/menu/<section>`) + All drinks.
   A drink with several spirits is in each spirit's section (Long Island: Vodka, Tequila, Rum, Gin);
   spirits are recognised by name (`menu.SPIRIT_WORDS`), not ABV - old dbs have wrong ABVs.
 - **Guest names:** guests see "Tommy's Margarita" for "Margarita, Tommy's" (`menu.display_name`, the
@@ -132,9 +132,18 @@ commands until the router's reset restarts it.
     font in `static/led-font.js`.
   - Reference pictures: `docs/images/`. Party banner files: `deploy/uploads/` (copied by
     `--start-from`).
-- **Admin:** drink editor with live preview, dispenser cards that save on change (bottle,
-  calibration, Empty line / Prime / Test / Clean, each with a confirm), on-hand list, "one step
-  away", bottle planner, parties, options, pour log.
+- **Drink page:** Size, Strength and (on drinks with a sweet or tart ingredient) Sweet / Tart
+  buttons, Taster (shown by default) and Pour. Every pour - drinks, tasters, shots - first shows a
+  "Place cup under spout" pop-up with a big OK (app.js `placeCup`), listing any by-hand steps
+  that come before the pour.
+- **Admin:** drink editor with live preview and a floating Save / Back / Duplicate / Delete bar
+  (`.action-bar`, sticky; `.panel` uses `overflow: clip` so it can stick), dispenser cards that
+  save on change (bottle, Empty line / Prime / Test / Clean, each with a confirm; "N drink(s)"
+  opens the drinks that use the bottle; ticks/ml only shows when set), on-hand list, "one step
+  away", bottle planner, parties, options, pour log. The Drinks and Ingredients lists sort by
+  any column (app.js `sortableTable`); Drinks has a "Can make now" filter.
+- **Static files** load with `?v=<newest file time>` so a tablet doesn't keep old copies after an
+  update.
 - **Crawlers:** `/robots.txt` disallows everything and every page has `noindex, nofollow`
   (2026-10-06, after ClaudeBot crawled the public demo's admin pages).
 - **Access log:** `--access-log FILE` writes one JSON line per request / WebSocket (rotated 5 MB x

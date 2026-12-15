@@ -9,14 +9,16 @@
     <button class="btn plain" title="add the bundled drinks that aren't here yet">Add classic drinks ({{ n_classics }})</button>
   </form>
   <input id="filter" placeholder="Filter: name, category, ingredient..." autofocus style="flex:1; min-width:200px">
+  <button type="button" class="btn plain toggle" id="can-make" aria-pressed="false">Can make now</button>
 </div>
-<p class="hint">"Menu" switches a drink off for guests even when it can be made; "Essential" puts it
-  in "the essentials" when no party list is active.</p>
+<p class="hint">Click a heading to sort. "Menu" switches a drink off for guests even when it can be made; "Favorite" puts it
+  in "Our Favorites" when no party list is active.</p>
 <table class="grid" id="drink-table">
-  <tr><th>Drink</th><th>Section</th><th>Now</th><th title="shown on the menu">Menu</th><th title="the essentials">Essential</th><th></th></tr>
+  <tr><th>Drink</th><th>Section</th><th>Status</th><th title="shown on the menu">Menu</th><th title="Our Favorites on the home screen">Favorite</th><th data-nosort></th></tr>
   {% for d, category, state in rows %}
-  <tr data-filter="{{ (d.name ~ ' ' ~ category ~ ' ' ~ (d.items | map(attribute='ingredient.name') | join(' '))) | lower }}">
-    <td><a href="/admin/drink/{{ d.id }}">{{ d.name }}</a>{% if d.source == "classics" %} <span class="muted">classic</span>{% endif %}
+  <tr data-filter="{{ (d.name ~ ' ' ~ category ~ ' ' ~ (d.items | map(attribute='ingredient.name') | join(' '))) | lower }}"
+      {% if state == 'on the menu' %}data-ok{% endif %}>
+    <td data-sort="{{ d.name }}"><a href="/admin/drink/{{ d.id }}">{{ d.name }}</a>{% if d.source == "classics" %} <span class="muted">classic</span>{% endif %}
       <br><span class="muted">{{ d.items | map(attribute="ingredient.name") | join(", ") }}</span></td>
     <td>{{ category }}</td>
     <td class="{{ 'level-ok' if state == 'on the menu' else 'level-low' if state == 'switched off' else 'level-out' }}">{{ state }}</td>
@@ -27,4 +29,7 @@
   {% endfor %}
 </table>
 {% endblock %}
-{% block scripts %}<script>Bartendro.filterTable("#filter", "#drink-table");</script>{% endblock %}
+{% block scripts %}<script>
+  Bartendro.filterTable("#filter", "#drink-table", "#can-make");
+  Bartendro.sortableTable("#drink-table");
+</script>{% endblock %}

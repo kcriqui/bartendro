@@ -69,6 +69,15 @@ h3 { font-size: 16pt; margin: 1.2em 0 .5em; }
 .btn.big { min-height: 56px; font-size: 17px; }
 .btn:disabled { opacity: .5; cursor: default; }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+/* editors: Save / Back / ... float at the bottom of the screen while the form scrolls */
+.action-bar { position: sticky; bottom: 0; z-index: 4; margin: 16px -14px -18px; padding: 10px 14px;
+              background: rgba(255, 255, 255, .96); border-top: 1px solid #ddd; box-shadow: 0 -3px 8px rgba(0,0,0,.06); }
+@media (min-width: 768px) { .action-bar { margin: 16px -22px -24px; padding: 10px 22px; } }
+.btn.toggle[aria-pressed="true"] { background: linear-gradient(var(--go-1), var(--go-2)); color: #fff; border-color: var(--edge); }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable::after { content: " \2195"; color: #bbb; font-size: .8em; }
+th.sortable[data-dir="asc"]::after { content: " \25B2"; color: var(--heading); }
+th.sortable[data-dir="desc"]::after { content: " \25BC"; color: var(--heading); }
 
 /* menu: two columns of drinks like the original drink_table */
 .drinks { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
@@ -86,10 +95,11 @@ h3 { font-size: 16pt; margin: 1.2em 0 .5em; }
 .sections .btn { min-height: 60px; font-size: 14pt; justify-content: space-between; }
 .sections .count { font-size: 11pt; opacity: .85; }
 .back { margin-bottom: 8px; }
+.menu-body h1, .welcome { text-align: center; }
 .welcome { font-size: 14pt; color: var(--heading); margin: 0 0 6px; }
 /* the party robot as a faded backdrop behind the menus: big, washed out, never in the way */
 .panel, .menu-body { position: relative; isolation: isolate; }
-.panel { overflow: hidden; }
+.panel { overflow: hidden; overflow: clip; }  /* clip: lets .action-bar stick (hidden would not) */
 .robot-bg { position: absolute; z-index: -1; inset: 16px 0; display: flex; justify-content: center;
             pointer-events: none; opacity: .4; }
 /* colours stronger than the black lines, so it reads as colour without fighting the text */
@@ -113,6 +123,7 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 .drink-body { display: grid; gap: 18px; }
 .recipe { width: 100%; border-collapse: collapse; margin: 6px 0 12px; }
 .recipe td { padding: 4px 0; vertical-align: top; }
+.grid .center { text-align: center; font-variant-numeric: tabular-nums; }
 .recipe .num, .grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .subhead { color: var(--heading); font-size: 13pt; margin: 10px 0 2px; }
 .serve { color: var(--text); margin: 6px 0; }
@@ -139,7 +150,8 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
                max-width: 520px; width: 100%; text-align: center; }
 .overlay-box h2 { margin: .1em 0 .2em; font-size: 24pt; }
 .overlay-box ul { text-align: left; font-size: 13pt; }
-.overlay-buttons { display: flex; gap: 10px; justify-content: center; margin-top: 16px; }
+.overlay-buttons { display: flex; gap: 10px; justify-content: center; align-items: center; margin-top: 16px; }
+.overlay-buttons .btn.huge { min-height: 72px; min-width: 200px; font-size: 22pt; border-radius: 10px; }
 .overlay.bad .overlay-box { border-color: var(--bad); }
 .overlay img.sick-robot { display: none; height: 120px; margin: 0 auto 8px; }
 .overlay.bad img.sick-robot { display: block; }
@@ -180,6 +192,8 @@ input.short { width: 6em; }
 .pumps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 10px 0; }
 .pump { border: 1px solid #ddd; border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; background: #fafafa; }
 .pump-head { display: flex; gap: 8px; align-items: baseline; }
+.pump-makes summary { cursor: pointer; color: var(--muted); font-size: .9em; }
+.pump-makes ul { margin: 4px 0 0; padding-left: 18px; max-height: 180px; overflow-y: auto; font-size: .9em; }
 .pump-bottle { width: 100%; font-size: 15px; }
 .pump.saved { border-color: var(--ok); }
 .pump .pump-buttons { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; }

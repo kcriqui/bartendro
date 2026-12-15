@@ -23,8 +23,9 @@ DEFAULTS: dict[str, bool | int | str] = {
     "test_dispense_ml": 10,
     "min_pump_ml": 1,       # smaller pumped amounts are added by hand instead, if on hand
     "show_strength": True,
+    "show_tartness": True,  # New: sweeter / tarter buttons, on drinks with a sweet or tart ingredient
     "show_size": True,
-    "show_taster": False,
+    "show_taster": True,    # the old default was off; David missed the button
     "strength_steps": 2,
     "use_shotbot_ui": False,
     "show_feeling_lucky": False,
