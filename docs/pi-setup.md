@@ -1,7 +1,26 @@
-# Raspberry Pi setup (Pi 3B+ / Pi 4, Raspberry Pi OS Bookworm)
+# Raspberry Pi setup (Pi 3B+ / Pi 4, Raspberry Pi OS Lite 64-bit)
 
 For the Python 3 rewrite (`src/bartendro`). Pi 3B+ and Pi 4 are the supported boards.
-Raspberry Pi OS Lite (64-bit) is enough; add a desktop only for a touchscreen kiosk.
+Raspberry Pi OS Lite (64-bit) is enough: guests order on a tablet, so the bot needs no screen
+or desktop. Bookworm (Python 3.11) runs on the desk Pi 4; Trixie (the current release, Python
+3.13) is being tried on a Pi 3B+ (2026-12-15) - see the notes in each step.
+
+## 0. The SD card
+
+Use a current **Raspberry Pi Imager** from raspberrypi.com (the AppImage on Linux). An old one -
+Linux Mint's own package, 1.8.5 - writes Trixie but doesn't apply the settings below to it.
+
+- Device: your Pi model. OS: Raspberry Pi OS (other) > **Raspberry Pi OS Lite (64-bit)**.
+- Settings (Imager asks "use OS customisation?" - Edit settings):
+  - **Hostname:** the bot's name, unique on your network (two Pis both called `bartendro` clash
+    on `bartendro.local`).
+  - **User `bartendro`** with a password you choose. The app runs as this user.
+  - **Wi-Fi:** your home network, for the first boot (the hotspot script later moves it off the
+    built-in Wi-Fi onto a USB Wi-Fi adapter: see "Party hotspot"). Or use Ethernet.
+  - Locale: your time zone and keyboard.
+  - **SSH:** on, public-key only, with your public key pasted in.
+- First boot takes a few minutes (it expands the card and applies the settings). Then
+  `ssh bartendro@<hostname>.local`, and `sudo apt update && sudo apt full-upgrade -y && sudo reboot`.
 
 ## 1. Serial port to the router board
 
@@ -13,7 +32,7 @@ CPU clock. Give the good UART (PL011) back to the GPIO pins:
 sudo raspi-config nonint do_serial_hw 0     # serial hardware on
 sudo raspi-config nonint do_serial_cons 1   # no login console on it
 echo 'dtoverlay=disable-bt' | sudo tee -a /boot/firmware/config.txt
-sudo systemctl disable hciuart
+sudo systemctl disable hciuart 2>/dev/null || true   # Bluetooth's serial helper, if there is one
 ```
 
 After a reboot `/dev/serial0` points to `/dev/ttyAMA0`; `bartendro-hw` uses
@@ -57,6 +76,13 @@ git clone https://github.com/kcriqui/bartendro.git
 cd bartendro && git checkout modernize
 python3 -m venv --system-site-packages .venv   # system packages = gpiozero/lgpio from apt
 .venv/bin/pip install -e .
+```
+
+On a new OS release (Trixie's Python 3.13, say), run the tests once on the Pi itself - a few
+minutes on a Pi 3B+, simulated pumps only:
+
+```
+.venv/bin/pip install -e '.[dev]' && .venv/bin/pytest -q
 ```
 
 ## 4. First test (milestone 1)
@@ -121,19 +147,27 @@ The Pi's built-in Wi-Fi is always the bot's own open network, named after the bo
 the config), for the tablet the bot comes with. Home Wi-Fi (internet time, `git pull`, SSH) goes
 on a USB Wi-Fi adapter. See [the plan](plans/2026-12-12-offline-party-network-and-clock.md).
 
+**Keep a way in first.** Once the hotspot is up, the built-in Wi-Fi no longer joins your home
+network, so you reach the Pi over Ethernet or a USB Wi-Fi adapter (or the hotspot itself). Before
+running the script, plug in the adapter (one with an in-kernel driver - an RT5370 worked, an
+RTL8811AU has no driver in kernel 6.12) or an Ethernet cable. The script moves your home network
+onto the adapter (saved password and all) and says which ways in are left, or warns if there's
+none. Reboot, then SSH in again (`<hostname>.local` finds the Pi's new address).
+
 ```
 sudo deploy/pi/setup-hotspot.sh            # hotspot from every boot
 sudo deploy/pi/setup-hotspot.sh --no-boot  # testing: only by hand, built-in Wi-Fi left as it was
 sudo deploy/pi/setup-hotspot.sh --remove   # undo: the built-in Wi-Fi joins known networks again
-sudo nmcli connection up bartendro-hotspot # now (down: off)
+sudo nmcli connection up bartendro-hotspot # now (down: off) - cuts off SSH over the built-in Wi-Fi
 ```
 
-- Known Wi-Fi networks stay off the built-in Wi-Fi: one tied to it (like the "preconfigured" one
-  Raspberry Pi Imager makes) no longer connects by itself; one tied to no device is barred from it.
-- Home Wi-Fi on a USB adapter (one with an in-kernel driver - an RT5370 worked, an RTL8811AU has
-  no driver in kernel 6.12): `sudo nmcli --ask device wifi connect <network> ifname wlan1` (you
-  type the password). Without an adapter, SSH in over the hotspot (join it, then
-  `ssh <user>@10.42.0.1`) or Ethernet.
+- Known Wi-Fi networks stay off the built-in Wi-Fi. With a USB adapter plugged in, one tied to the
+  built-in Wi-Fi (like the one Raspberry Pi Imager sets up) is moved to the adapter; without one,
+  it just no longer connects by itself. One tied to no device is barred from the built-in Wi-Fi
+  and uses the adapter.
+- A network the adapter doesn't know yet: `sudo nmcli --ask device wifi connect <network> ifname
+  wlan1` (you type the password; the adapter may be `wlan0` if it took that name first). With no
+  adapter and no Ethernet, SSH in over the hotspot: join it, then `ssh <user>@10.42.0.1`.
 
 - Every name resolves to the bot, port 80 on the hotspot goes to the web app (8080), and the web
   app answers devices' internet checks (`/generate_204` etc.) as the real internet would, so the

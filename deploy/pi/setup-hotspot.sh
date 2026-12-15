@@ -16,8 +16,12 @@
 #   hardware address: a USB adapter can take the name wlan0), open (no password - security comes
 #   before any public release), 10.42.0.1/24; NetworkManager's own dnsmasq hands out addresses.
 #   It connects by itself at boot.
-# - Wi-Fi networks the Pi knows stay off the built-in Wi-Fi: one tied to it no longer connects by
-#   itself; one tied to no device is barred from it (and can still use a USB adapter).
+# - Wi-Fi networks the Pi knows stay off the built-in Wi-Fi, and use a USB Wi-Fi adapter instead
+#   if one is plugged in: one tied to the built-in Wi-Fi (like the one Raspberry Pi Imager sets up)
+#   is untied and barred from it, so it reconnects on the adapter with its saved password (no
+#   adapter: it no longer connects by itself); one tied to no device is barred from it.
+# - Warns if, once the hotspot is up, there'd be no other way in (no Ethernet link, no adapter
+#   with a known network): then only the hotspot itself, ssh <user>@10.42.0.1.
 # - dnsmasq drop-in: every name resolves to the bot, so any address (bartendro.com...) opens the menu.
 # - NetworkManager dispatcher script: while the hotspot is up, port 80 on it goes to the web app
 #   (8080), so devices' "is there internet?" checks reach the app, which gives the internet's
@@ -47,6 +51,22 @@ for d in /sys/class/net/*; do
 done
 [ -n "$DEVICE" ] || { echo "no built-in Wi-Fi (brcmfmac) found" >&2; exit 1; }
 MAC=$(cat "/sys/class/net/$DEVICE/address" | tr a-f A-F)
+
+# The other ways in: USB Wi-Fi adapters, and Ethernet ports with a cable in (link up). Virtual
+# devices (no "device" link: docker, bridges) don't count.
+ADAPTERS=""
+ETHERNET=""
+for d in /sys/class/net/*; do
+    n=$(basename "$d")
+    [ "$n" = "$DEVICE" ] || [ ! -e "$d/device" ] && continue
+    if [ -e "$d/phy80211" ]; then
+        ADAPTERS="$ADAPTERS $n"
+    elif [ "$(cat "$d/type" 2>/dev/null)" = 1 ] && [ "$(cat "$d/carrier" 2>/dev/null)" = 1 ]; then
+        ETHERNET="$ETHERNET $n"
+    fi
+done
+ADAPTERS=${ADAPTERS# }
+ETHERNET=${ETHERNET# }
 
 # Wi-Fi client connections, one per line: name, tied-to MAC, tied-to device, barred MACs
 # (separated by \x1f: a tab would merge empty fields in "read")
@@ -90,7 +110,12 @@ except OSError:
 EOF
 )
 
-command -v nft >/dev/null || { apt-get update -q && apt-get install -y -q nftables; }
+# nft: the firewall table below. dnsmasq: NetworkManager's shared mode hands out addresses with it
+# (in Bookworm Lite; Trixie Lite may not have it).
+missing=""
+command -v nft >/dev/null || missing="$missing nftables"
+command -v dnsmasq >/dev/null || missing="$missing dnsmasq-base"
+[ -z "$missing" ] || { apt-get update -q && apt-get install -y -q $missing; }
 
 # The connection (recreated, so a changed name or address takes effect).
 nmcli connection delete "$NAME" >/dev/null 2>&1 || true
@@ -101,17 +126,30 @@ nmcli connection add type wifi con-name "$NAME" ifname "$DEVICE" ssid "$SSID" \
     connection.autoconnect no connection.autoconnect-priority 100 >/dev/null
 
 # Known Wi-Fi networks off the built-in Wi-Fi (it's the hotspot's) - not when testing by hand.
-[ "${1:-}" = "--no-boot" ] || wifi_clients | while IFS=$'\x1f' read -r c mac ifname barred; do
-    if [ "$mac" = "$MAC" ] || [ "$ifname" = "$DEVICE" ]; then
-        nmcli connection modify "$c" connection.autoconnect no
-        echo "\"$c\" is tied to the built-in Wi-Fi: it no longer connects by itself"
-    elif [ -z "$mac" ] && [ -z "$ifname" ] && [[ "$barred" != *"$MAC"* ]]; then
-        nmcli connection modify "$c" +802-11-wireless.mac-address-blacklist "$MAC"
-        echo "\"$c\" may no longer use the built-in Wi-Fi"
-    else
-        echo "\"$c\" stays as it is (another adapter)"
-    fi
-done
+# KNOWN: how many of them can still connect (on an adapter).
+KNOWN=0
+if [ "${1:-}" != "--no-boot" ]; then
+    while IFS=$'\x1f' read -r c mac ifname barred; do
+        if [ "$mac" = "$MAC" ] || [ "$ifname" = "$DEVICE" ]; then
+            if [ -n "$ADAPTERS" ]; then
+                nmcli connection modify "$c" connection.interface-name "" 802-11-wireless.mac-address "" \
+                    connection.autoconnect yes +802-11-wireless.mac-address-blacklist "$MAC"
+                echo "\"$c\" moves to the USB Wi-Fi adapter ($ADAPTERS) at the next boot"
+                KNOWN=$((KNOWN + 1))
+            else
+                nmcli connection modify "$c" connection.autoconnect no
+                echo "\"$c\" is tied to the built-in Wi-Fi: it no longer connects by itself"
+            fi
+        elif [ -z "$mac" ] && [ -z "$ifname" ]; then
+            [[ "$barred" == *"$MAC"* ]] || nmcli connection modify "$c" +802-11-wireless.mac-address-blacklist "$MAC"
+            echo "\"$c\" may no longer use the built-in Wi-Fi${ADAPTERS:+ (it can use $ADAPTERS)}"
+            [ -z "$ADAPTERS" ] || KNOWN=$((KNOWN + 1))
+        else
+            echo "\"$c\" stays as it is (another adapter)"
+            KNOWN=$((KNOWN + 1))
+        fi
+    done < <(wifi_clients)
+fi
 
 mkdir -p "$(dirname "$DNSMASQ")"
 cat > "$DNSMASQ" <<EOF
@@ -163,13 +201,24 @@ else
 fi
 
 echo "hotspot \"$SSID\" on $DEVICE ($MAC), $ADDRESS"
-[ "${1:-}" = "--no-boot" ] || echo "it starts at boot; now: sudo nmcli connection up $NAME"
-USB=""
-for d in /sys/class/net/*; do
-    [ -e "$d/phy80211" ] && [ "$(basename "$d")" != "$DEVICE" ] && USB="$USB $(basename "$d")"
-done
-if [ -n "$USB" ]; then
-    echo "other Wi-Fi:$USB (home Wi-Fi and SSH)"
-else
-    echo "no USB Wi-Fi adapter: while the hotspot is up, SSH in over it (ssh $SUDO_USER@$ADDRESS) or Ethernet"
+
+# Will there still be a way in once the hotspot is up?
+if [ "${1:-}" != "--no-boot" ]; then
+    user=${SUDO_USER:-<user>}
+    if [ -n "$ETHERNET" ]; then
+        echo "other way in: Ethernet ($ETHERNET)"
+    fi
+    if [ -n "$ADAPTERS" ] && [ "$KNOWN" -gt 0 ]; then
+        echo "other way in: USB Wi-Fi ($ADAPTERS)"
+    elif [ -n "$ADAPTERS" ]; then
+        echo "warning: the USB Wi-Fi adapter ($ADAPTERS) knows no network yet. Connect it now:" >&2
+        echo "  sudo nmcli --ask device wifi connect <network> ifname ${ADAPTERS%% *}" >&2
+    fi
+    if [ -z "$ETHERNET" ] && { [ -z "$ADAPTERS" ] || [ "$KNOWN" = 0 ]; }; then
+        echo "warning: no Ethernet link and no USB Wi-Fi adapter on a known network. Once the hotspot" >&2
+        echo "  is up (next boot), the only way in is the hotspot itself: join \"$SSID\", then" >&2
+        echo "  ssh $user@$ADDRESS. Plug in a USB Wi-Fi adapter or Ethernet first to keep a back channel." >&2
+    fi
 fi
+[ "${1:-}" = "--no-boot" ] || echo "it starts at boot (or now: sudo nmcli connection up $NAME - this cuts off anything
+  connected through the built-in Wi-Fi, an SSH session included)"

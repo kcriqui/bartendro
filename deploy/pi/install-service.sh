@@ -32,7 +32,9 @@ for group in dialout i2c gpio; do
     id -nG "$RUN_AS" | tr ' ' '\n' | grep -qx "$group" || echo "warning: $RUN_AS is not in group $group (docs/pi-setup.md, step 3)" >&2
 done
 
-# The old by-hand start script's copy, if it's running, holds the serial port.
+# Stop the service's own copy first, so that anything still running after it was started by hand
+# (the old start script's copy): it holds the serial port.
+systemctl stop bartendro-web.service 2>/dev/null || true
 pkill -u "$RUN_AS" -f "^[^ ]*python[^ ]* [^ ]*/bartendro-web" 2>/dev/null && echo "stopped a bartendro-web started by hand" || true
 
 cat > "$UNIT" <<EOF
