@@ -29,6 +29,8 @@ hardware), motor inertia (a pump stops and starts instantly), garbled bytes (tes
 from __future__ import annotations
 
 import collections
+import functools
+import threading
 import time
 
 from . import protocol as p  # packet numbers and ACK codes only
@@ -106,6 +108,17 @@ def duty_fraction(duty: int) -> float:
     return 1.0
 
 
+def _locked(method):
+    """Run a SimDispenser method with the dispenser's lock held. Two threads use a dispenser:
+    the one pouring (hear) and the sim page's (snapshot, jam). Each first brings the tick
+    counter up to now; both doing that at once would count the same ticks twice."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kw):
+        with self._lock:
+            return method(self, *args, **kw)
+    return wrapper
+
+
 class SimDispenser:
     """One dispenser board. The firmware's motor state, which the driver has to live with:
 
@@ -138,6 +151,7 @@ class SimDispenser:
         self.total_ticks = 0.0  # every tick this pump ever turned (not in the firmware)
         self.bus: SimBus | None = None  # set by the SimBus it is plugged into
         self._jammed = False
+        self._lock = threading.RLock()  # see _locked; re-entrant: locked methods call each other
         self._t = time.monotonic()
         self._power_on()
 
@@ -147,6 +161,7 @@ class SimDispenser:
 
     # ------------------------------------------------------------ power and reset
 
+    @_locked
     def power_cycle(self) -> None:
         """Power off and on: RAM starts from scratch (main(), before its loop)."""
         self._advance()
@@ -166,6 +181,7 @@ class SimDispenser:
         self._run_target: int | None = None
         self._restart()
 
+    @_locked
     def reset_line(self) -> None:
         """The router pulsed the reset line (INT0 sets g_reset): every waiting loop ends and
         main()'s loop starts over. It clears what that loop's first lines clear, no more."""
@@ -210,6 +226,7 @@ class SimDispenser:
         return self._jammed
 
     @jammed.setter
+    @_locked
     def jammed(self, value: bool) -> None:
         """A blocked tube: the motor draws stall current whenever it is driven."""
         self._advance()
@@ -220,6 +237,7 @@ class SimDispenser:
         """Jam the pump (kept for the sim page; same as `jammed = True`)."""
         self.jammed = True
 
+    @_locked
     def press_button(self, down: bool = True) -> None:
         """The button on the dispenser (idle(): full speed while held). It only works while
         the firmware is waiting for a packet."""
@@ -234,6 +252,7 @@ class SimDispenser:
             return 0.0
         return self.ticks_per_second * duty_fraction(self.duty)
 
+    @_locked
     def _advance(self) -> None:
         """Bring the tick counter up to now, stopping where the firmware's interrupts would."""
         now = time.monotonic()
@@ -301,6 +320,7 @@ class SimDispenser:
 
     # ------------------------------------------------------------------- the wire
 
+    @_locked
     def hear(self, data: bytes) -> bytes:
         """Feed bytes from the Pi; return what this dispenser sends back."""
         self._advance()
@@ -428,6 +448,7 @@ class SimDispenser:
 
     # ------------------------------------------------------------------- sim page
 
+    @_locked
     def snapshot(self) -> dict:
         """State for the sim page."""
         self._advance()

@@ -172,6 +172,32 @@ def rows(*lines):
     return out
 
 
+def test_an_ingredient_listed_twice_keeps_its_unit(env):
+    client, _b, _, sessions = env
+
+    def save(drink, *lines):
+        r = client.post(f"/admin/drink/{drink}", data={"name": "Twice", "enabled": "on", **rows(*lines)},
+                        follow_redirects=False)
+        with sessions() as s:
+            d = s.scalar(select(Drink).where(Drink.name == "Twice"))
+            return r, d and d.id, d and [(i.ingredient.name, round(i.parts, 2), i.amount, i.unit) for i in d.items]
+
+    # the sum used to be saved as plain parts beside the oz rows: parts mixed with ml
+    r, drink, items = save("new", ("Vodka", "0.5", "oz"), ("Orange Juice", "3", "oz"), ("Vodka", "0.5", "oz"))
+    assert r.status_code == 303
+    assert items == [("Vodka", 29.57, 1.0, "oz"), ("Orange Juice", 88.71, 3.0, "oz")]
+    # so saving what the editor then showed was refused
+    r, _, again = save(drink, *((name, str(amount), unit) for name, _parts, amount, unit in items))
+    assert r.status_code == 303 and again == items
+    # two different units: the sum in ml
+    r, _, items = save(drink, ("Vodka", "1", "oz"), ("Orange Juice", "90", "ml"), ("Vodka", "20", "ml"))
+    assert r.status_code == 303
+    assert items == [("Vodka", 49.57, 49.6, "ml"), ("Orange Juice", 90, 90, "ml")]
+    # parts stay parts
+    r, _, items = save(drink, ("Vodka", "1", "parts"), ("Orange Juice", "2", "parts"), ("Vodka", "1", "parts"))
+    assert items == [("Vodka", 2, None, ""), ("Orange Juice", 2, None, "")]
+
+
 def test_admin_drink_edit(env):
     client, _b, _, sessions = env
     r = client.post("/admin/drink/new", data={
@@ -435,6 +461,17 @@ def test_guest_names():
                                   "after": [["Angostura Bitters", None, "2 dashes"]], "finish": ""}
     assert guest_event({"state": "pouring", "pouring": "Martini, Dry"})["pouring"] == "Dry Martini"
     assert event["name"] == "Margarita, Tommy's"   # the bot's event isn't changed
+
+
+def test_a_party_number_that_is_not_one(env):
+    client, *_ = env
+    # "²" passes str.isdigit() and int() refuses it; the long one is more than SQLite can hold
+    for bad in ("²", "9" * 30, "-1", "abc", ""):
+        r = client.get("/", params={"party": bad})
+        assert r.status_code == 200, bad
+        assert "set-cookie" not in r.headers
+    client.cookies.set("preview_party", "9" * 30)  # a cookie is the guest's to write
+    assert client.get("/menu/all").status_code == 200
 
 
 def test_party_robot_and_led_sign(env):

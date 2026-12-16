@@ -178,6 +178,7 @@ const Bartendro = (() => {
     const sec = $(".drink");
     const id = sec.dataset.drink, step = +sec.dataset.step, max = +sec.dataset.max, steps = +sec.dataset.steps;
     let size = +sec.dataset.size, strength = 0, tartness = 0, plan = null;
+    let asked = 0;  // how many plans have been asked for: only the answer to the last one is shown
     const strengthNames = { "-2": "much weaker", "-1": "weaker", "0": "normal", "1": "stronger", "2": "much stronger" };
     const tartnessNames = { "-2": "much sweeter", "-1": "sweeter", "0": "normal", "1": "tarter", "2": "much tarter" };
     const stepName = (names, n) => names[n] || (n > 0 ? `+${n}` : `${n}`);
@@ -189,10 +190,22 @@ const Bartendro = (() => {
       if (st) st.textContent = stepName(strengthNames, strength);
       const tt = $("#tartness-text");
       if (tt) tt.textContent = stepName(tartnessNames, tartness);
-      const res = await fetch(`/api/drink/${id}/plan?size_ml=${size}&strength=${strength}&tartness=${tartness}`);
-      const data = await res.json();
+      const mine = ++asked;
+      let res = null, data = {};
+      try {
+        res = await fetch(`/api/drink/${id}/plan?size_ml=${size}&strength=${strength}&tartness=${tartness}`);
+        data = await res.json();
+      } catch (e) {  // no connection, or an answer that isn't JSON (a server error page)
+        res = null;
+      }
+      if (mine !== asked) return;  // + or - was pressed again meanwhile: that answer is on its way
       const err = $("#plan-error");
-      if (!res.ok) { err.textContent = data.error || "can't make this now"; err.hidden = false; $("#make").disabled = true; return; }
+      if (!res || !res.ok) {
+        err.textContent = data.error || "can't make this now";
+        err.hidden = false;
+        $("#make").disabled = true;
+        return;
+      }
       err.hidden = true;
       $("#make").disabled = false;
       const table = $("#recipe");

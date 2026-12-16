@@ -153,10 +153,23 @@ def _recipe_lines(s: Session, form) -> tuple[dict[int, tuple], list[str]]:
             s.flush()  # gives it its id
             created.append(name)
         earlier = lines.get(ing.id)
-        if earlier and earlier[0] is not None and parts is not None:  # listed twice: add up
-            parts, amount, unit = earlier[0] + parts, None, ""
+        if earlier and earlier[0] is not None and parts is not None:  # listed twice in the mix
+            parts, amount, unit = _added_up(earlier, (parts, amount, unit))
         lines[ing.id] = (parts, amount, unit, step)
     return lines, created
+
+
+def _added_up(earlier: tuple, row: tuple) -> tuple[float, float | None, str]:
+    """Two mix rows of one ingredient as one (parts, amount, unit). The sum keeps the unit:
+    saved as plain parts beside the recipe's other oz rows, the drink would be parts mixed
+    with ml, which the editor refuses the next time it is saved."""
+    parts, amount, unit = row
+    total = earlier[0] + parts
+    if not unit:                 # parts + parts
+        return total, None, ""
+    if unit == earlier[2]:       # 0.5 oz + 0.5 oz = 1 oz
+        return total, earlier[1] + amount, unit
+    return total, round(total, 1), "ml"  # 1 oz + 20 ml: in ml, which the parts of both are in
 
 
 @router.post("/admin/drink/{drink_id}/duplicate")

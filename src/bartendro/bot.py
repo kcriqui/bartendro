@@ -154,9 +154,10 @@ class Bot:
         return self.driver.count()
 
     def status(self) -> dict:
+        plan = self.current  # read once: the pour's thread clears it when the pour ends
         return {"state": self.state.value, "message": self.message,
                 "busy": self._lock.locked(), "dispensers": self.dispenser_count,
-                "pouring": self.current.name if self.current else None}
+                "pouring": plan.name if plan else None}
 
     def subscribe(self, fn) -> None:
         """fn(event: dict) is called on every change; event["type"] is "status" or a pour event."""

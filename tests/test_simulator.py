@@ -4,6 +4,8 @@ drift back to what the driver would like the hardware to do. The comment on each
 firmware code it follows. If one of these fails, read the firmware before changing the test."""
 
 import os
+import sys
+import threading
 import time
 
 import pytest
@@ -414,3 +416,28 @@ def test_fault_hook():
     bus.fault = lambda data: "no reply"
     bus.serial.write(ping)
     assert bus.serial.read(1) == b"" and bus.ports[0].led == "clean"
+
+
+def test_a_second_thread_watching_a_pump_does_not_change_what_it_pours():
+    # The sim page reads every pump (snapshot) while the pour's thread talks to them. Both bring
+    # the tick counter up to now; without the lock the same ticks were counted twice.
+    switch = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # switch threads as often as possible
+    try:
+        for _ in range(15):
+            d = SimDispenser(5)
+            bus = SimBus({0: d})
+            bus.time_scale = 200.0
+            stop = threading.Event()
+            watcher = threading.Thread(target=lambda d=d, stop=stop: [d.snapshot() for _ in iter(stop.is_set, True)])
+            watcher.start()
+            with d._lock:
+                d.target, d.dispensing, d.duty = 500.0, True, 255  # as a tick dispense leaves it
+            give_up = time.monotonic() + 5
+            while d.dispensing and time.monotonic() < give_up:
+                d.poured_ticks  # noqa: B018 - reading it brings the counter up to now
+            stop.set()
+            watcher.join()
+            assert d.total_ticks == pytest.approx(500)
+    finally:
+        sys.setswitchinterval(switch)

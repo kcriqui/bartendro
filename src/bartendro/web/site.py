@@ -79,6 +79,15 @@ def one_line(text) -> str:
     return " ".join(str(text).split())
 
 
+def party_number(text: str | None) -> int | None:
+    """A ?party= value (or the cookie that remembers it) as a party id, 0 for "no party"; None
+    if it isn't one. Plain digits only, and no longer than an id can be: str.isdigit() is also
+    true for "²", which int() refuses, and SQLite can't take a number past 64 bits."""
+    if text and text.isascii() and text.isdigit() and len(text) <= 9:
+        return int(text)
+    return None
+
+
 def static_version(*files: str) -> int:
     """A number that changes when any of these files in static/ does. Pages put it after the
     file names (?v=...), so a tablet that cached the old files loads the new ones after an update."""
@@ -186,20 +195,19 @@ class Site:
                 "version": __version__, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": self.banner, "allow_uploads": self.allow_uploads, "sim": self.sim is not None,
                 "power": self.power.status() if self.power else None, **ctx})
-        preview = request.query_params.get("party")
-        if preview is not None and preview.isdigit():
-            if int(preview):
-                response.set_cookie(PREVIEW_COOKIE, preview, max_age=3600)
-            else:
-                response.delete_cookie(PREVIEW_COOKIE)
+        preview = party_number(request.query_params.get("party"))
+        if preview:
+            response.set_cookie(PREVIEW_COOKIE, str(preview), max_age=3600)
+        elif preview == 0:
+            response.delete_cookie(PREVIEW_COOKIE)
         return response
 
     def current_party(self, request: Request, s: Session) -> Party | None:
         """The party being previewed (?party=<id>, remembered in a cookie; 0 = none), else the
         active one."""
-        preview = request.query_params.get("party", request.cookies.get(PREVIEW_COOKIE))
-        if preview is not None and preview.isdigit():
-            return s.get(Party, int(preview)) if int(preview) else None
+        preview = party_number(request.query_params.get("party", request.cookies.get(PREVIEW_COOKIE)))
+        if preview is not None:
+            return s.get(Party, preview) if preview else None
         return s.scalar(select(Party).where(Party.active))
 
     # ----------------------------------------------------------------------- menu

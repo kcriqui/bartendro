@@ -1,6 +1,7 @@
 import json
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -242,6 +243,16 @@ def test_busy(sessions, monkeypatch):
             break
         threading.Event().wait(0.01)
     assert b.state is State.READY and not b.status()["busy"]
+
+
+def test_status_while_a_pour_ends(sessions, monkeypatch):
+    # status() is called from the web threads; the pour's thread clears `current` at any moment.
+    # It used to look at `current` twice: there, then gone, was an AttributeError (a 500).
+    b, _ = make_bot(sessions)
+    reads = iter([SimpleNamespace(name="Margarita"), None])
+    monkeypatch.setattr(Bot, "current", property(lambda self: next(reads), lambda self, plan: None),
+                        raising=False)
+    assert b.status()["pouring"] == "Margarita"
 
 
 def test_stalled_pump_needs_reset(sessions):
