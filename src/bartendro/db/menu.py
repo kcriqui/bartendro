@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -87,18 +89,20 @@ def can_make(drink: Drink, pumped: set[int], on_hand: set[int]) -> bool:
 
 
 def makeable_drinks(session: Session, dispenser_count: int | None = None,
-                    enabled_only: bool = True) -> list[Drink]:
-    """Drinks the bot can make right now, sorted for a menu."""
+                    enabled_only: bool = True, drinks: list[Drink] | None = None) -> list[Drink]:
+    """Drinks the bot can make right now, sorted for a menu. `drinks`: load_drinks, if already loaded."""
     pumped, on_hand = pumped_and_on_hand(session, dispenser_count)
-    drinks = [d for d in _drinks(session, enabled_only) if can_make(d, pumped, on_hand)]
-    return sorted(drinks, key=sort_key)
+    if drinks is None:
+        drinks = load_drinks(session, enabled_only)
+    return sorted((d for d in drinks if can_make(d, pumped, on_hand)), key=sort_key)
 
 
 def sort_key(d: Drink) -> str:
     return (d.sort_name or d.name).lower()
 
 
-def _drinks(session: Session, enabled_only: bool = True) -> list[Drink]:
+def load_drinks(session: Session, enabled_only: bool = True) -> list[Drink]:
+    """The drinks with their ingredients, in a few queries instead of several per drink (slow on a Pi)."""
     q = select(Drink).options(selectinload(Drink.items).selectinload(RecipeItem.ingredient))
     if enabled_only:
         q = q.where(Drink.enabled)
@@ -219,18 +223,19 @@ def by_category(drinks: list[Drink], every_section: bool = True) -> dict[str, li
 def _pumped_needs(session: Session, enabled_only: bool = True) -> dict[int, set[int]]:
     """{drink id: ingredient ids that need a pump} - measured, pumpable lines; counted amounts
     and never-pumped things are assumed to be added by hand."""
-    return {d.id: needs for d in _drinks(session, enabled_only)
+    return {d.id: needs for d in load_drinks(session, enabled_only)
             if (needs := {i.ingredient_id for i in d.items if i.pumpable and i.parts is not None})}
 
 
 def one_bottle_away(session: Session, dispenser_count: int | None = None,
-                    limit: int = 5) -> list[tuple[Ingredient, bool, list[Drink]]]:
+                    limit: int = 5, drinks: list[Drink] | None = None,
+                    ) -> list[tuple[Ingredient, bool, list[Drink]]]:
     """What to get next: [(ingredient, by hand?, the drinks it would make possible)], most
     drinks first. Counts drinks missing exactly that one thing - a bottle to load on a pump,
-    or something to have on hand (Peychaud's for a Sazerac)."""
+    or something to have on hand (Peychaud's for a Sazerac). `drinks`: load_drinks, if already loaded."""
     pumped, on_hand = pumped_and_on_hand(session, dispenser_count)
     unlocks: dict[tuple[int, bool], list[Drink]] = {}
-    for d in _drinks(session):
+    for d in load_drinks(session) if drinks is None else drinks:
         missing = missing_for(d, pumped, on_hand)
         if len(missing) != 1:
             continue
@@ -242,24 +247,37 @@ def one_bottle_away(session: Session, dispenser_count: int | None = None,
         if ok:
             unlocks.setdefault((ing_id, by_hand), []).append(d)
     ranked = sorted(unlocks.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:limit]
-    return [(session.get(Ingredient, ing_id), by_hand, sorted(drinks, key=lambda d: d.name.lower()))
-            for (ing_id, by_hand), drinks in ranked]
+    return [(session.get(Ingredient, ing_id), by_hand, sorted(unlocked, key=lambda d: d.name.lower()))
+            for (ing_id, by_hand), unlocked in ranked]
 
 
 def suggest_bottles(session: Session, pumps: int, keep: list[int] | None = None,
                     beam: int = 30) -> tuple[list[Ingredient], list[Drink]]:
-    """Pick `pumps` bottles that make the most (enabled) drinks. Beam search: keeps the `beam`
-    best partial sets at each step (scored by drinks completed, then how close the rest are),
-    so it isn't fooled by a bottle that completes one drink on its own. `keep`: ingredient ids
-    that must be among them. For planning a small bot; counted amounts and never-pumped
-    things are assumed to be added by hand."""
+    """The bottles for `pumps` pumps that make the most drinks, and those drinks (_best_bottles)."""
     needs = _pumped_needs(session)
     start = tuple(dict.fromkeys(keep or []))[:pumps]
-    candidates = sorted(set().union(*needs.values())) if needs else []
+    order = _best_bottles(tuple(sorted(tuple(sorted(n)) for n in needs.values())), start, pumps, beam)
+    drinks = [session.get(Drink, d) for d, n in needs.items() if n <= set(order)]
+    return [session.get(Ingredient, i) for i in order], sorted(drinks, key=sort_key)
+
+
+@lru_cache(maxsize=32)
+def _best_bottles(recipes: tuple[tuple[int, ...], ...], start: tuple[int, ...], pumps: int,
+                  beam: int) -> tuple[int, ...]:
+    """Ingredient ids, best first. Remembered per set of recipes (over a second on a Pi 3B+), so
+    any change to what the drinks need is worked out afresh. `recipes`: the ids each drink needs.
+
+    Pick `pumps` bottles that make the most (enabled) drinks. Beam search: keeps the `beam`
+    best partial sets at each step (scored by drinks completed, then how close the rest are),
+    so it isn't fooled by a bottle that completes one drink on its own. `start`: ingredient ids
+    that must be among them. For planning a small bot; counted amounts and never-pumped
+    things are assumed to be added by hand."""
+    needs = [frozenset(r) for r in recipes]
+    candidates = sorted(set().union(*needs))
 
     def score(chosen: frozenset) -> tuple[int, int]:
-        done = sum(1 for n in needs.values() if n <= chosen)
-        near = sum(len(n & chosen) for n in needs.values() if len(n - chosen) <= 1)
+        done = sum(1 for n in needs if n <= chosen)
+        near = sum(len(n & chosen) for n in needs if len(n - chosen) <= 1)
         return done, near
 
     layer = {frozenset(start): start}
@@ -272,6 +290,4 @@ def suggest_bottles(session: Session, pumps: int, keep: list[int] | None = None,
         if not grown:
             break
         layer = dict(sorted(grown.items(), key=lambda kv: score(kv[0]), reverse=True)[:beam])
-    best = max(layer, key=score)
-    drinks = [session.get(Drink, d) for d, n in needs.items() if n <= best]
-    return [session.get(Ingredient, i) for i in layer[best]], sorted(drinks, key=sort_key)
+    return layer[max(layer, key=score)]

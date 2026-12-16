@@ -171,6 +171,10 @@ commands until the router's reset restarts it.
   PC. The makeable-drinks list is cached until the next commit (`db.generation()`) or 60 s;
   templates are read once unless `--dev` (checking them per request was ~60% of the time on the NAS
   share); responses are gzipped (menu pages ~35-40 KB -> ~10 KB).
+- **Admin pages on a Pi 3B+ (2026-12-15):** drinks are loaded with their ingredients in a few
+  queries (`menu.load_drinks`), not several per drink, and the bottle plan's search is remembered
+  per set of recipes (`menu._best_bottles`). Drink editor 0.59 -> 0.18 s, Drinks 0.51 -> 0.31,
+  Dispensers 0.31 -> 0.21, Plan 1.6 -> 0.17 (the first time after a recipe change still 1.5).
 - **One process, about one core, by design.** uvicorn runs one worker; page requests use a small
   thread pool and pours run in a background thread, but Python runs one thread at a time and the
   work is mostly waiting on the serial / I2C link. Several processes would break the pour lock,

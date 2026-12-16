@@ -5,12 +5,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from markupsafe import escape
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from bartendro import bot as bot_mod
 from bartendro.bot import Bot
 from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
+from bartendro.db.menu import _best_bottles
 from bartendro.db.models import Dispenser, Drink, Ingredient, Party
 from bartendro.hw.driver import Driver
 from bartendro.hw.simulator import SimBus, SimDispenser
@@ -584,3 +585,29 @@ def test_davids_ideas(env):
     assert "<th>Type</th>" in ings and "<th>Kind of</th>" in ings and 'id="ingredient-table"' in ings
     ing = client.get("/admin/ingredient/1").text
     assert "Kind of <select" in ing and "action-bar" in ing and "<h2>Edit ingredient</h2>" in ing
+
+
+def test_admin_pages_load_drinks_together(env):
+    """A few queries per page, not several per drink: each one is slow on a Pi 3B+."""
+    client, _b, _, sessions = env
+    count = [0]
+    event.listen(sessions.kw["bind"], "before_cursor_execute", lambda *a: count.__setitem__(0, count[0] + 1))
+    for url, most in [("/admin", 60), ("/admin/drinks", 40), (f"/admin/drink/{black_russian(sessions)}", 40)]:
+        count[0] = 0
+        assert client.get(url).status_code == 200
+        assert count[0] <= most, (url, count[0])
+
+
+def test_plan_is_remembered_until_drinks_change(env):
+    client, _b, _, sessions = env
+    _best_bottles.cache_clear()
+    first = client.get("/admin/plan?pumps=2").text
+    assert client.get("/admin/plan?pumps=2").text == first
+    assert _best_bottles.cache_info()[:2] == (1, 1)  # hits, misses
+    client.get("/admin/plan?pumps=3")
+    with sessions() as s:
+        for d in s.scalars(select(Drink)):
+            d.enabled = d.name == "Black Russian"
+        s.commit()
+    page = client.get("/admin/plan?pumps=2").text
+    assert page != first and "Black Russian" in page and "1 drink(s)" in page

@@ -37,6 +37,7 @@ from ..db.menu import (
     categories_of,
     category_of,
     display_name,
+    load_drinks,
     makeable_drinks,
     missing_for,
     one_bottle_away,
@@ -393,10 +394,11 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             rows = [have.get(n) or Dispenser(number=n) for n in range(1, bot.dispenser_count + 1)]
             ingredients = s.scalars(select(Ingredient).where(~Ingredient.manual)
                                     .order_by(Ingredient.name)).all()
-            makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count)
+            drinks = load_drinks(s)
+            makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count, drinks=drinks)
             n_makeable = len(makeable)
             makes = {d.number: _makes(makeable, d.ingredient) for d in rows if d.ingredient is not None}
-            away = one_bottle_away(s, dispenser_count=bot.dispenser_count)
+            away = one_bottle_away(s, dispenser_count=bot.dispenser_count, drinks=drinks)
             hand_ids = set(s.scalars(select(RecipeItem.ingredient_id).where(RecipeItem.parts.is_(None))))
             by_hand = s.scalars(select(Ingredient).where(
                 Ingredient.manual | Ingredient.on_hand | Ingredient.id.in_(hand_ids))
@@ -449,7 +451,8 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
     @app.get("/admin/drinks")
     def admin_drinks(request: Request):
         with sessions() as s:
-            drinks = s.scalars(select(Drink).options(selectinload(Drink.items))
+            drinks = s.scalars(select(Drink)
+                               .options(selectinload(Drink.items).selectinload(RecipeItem.ingredient))
                                .order_by(func.lower(Drink.name))).all()
             pumped, on_hand = pumped_and_on_hand(s, bot.dispenser_count)
             names = dict(s.execute(select(Ingredient.id, Ingredient.name)).all())
@@ -486,7 +489,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             if drink is None:
                 return RedirectResponse("/admin/drinks", status_code=303)
             ingredients = s.scalars(select(Ingredient).order_by(func.lower(Ingredient.name))).all()
-            categories = sorted({category_of(d) for d in s.scalars(select(Drink))} | {"Non-alcoholic"})
+            categories = sorted({category_of(d) for d in load_drinks(s, enabled_only=False)} | {"Non-alcoholic"})
             return page(request, "admin/drink.html", drink=drink, ingredients=ingredients,
                         categories=categories, units=recipes.EDITOR_UNITS, blank_rows=2,
                         created=request.query_params.get("created", ""))
