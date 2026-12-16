@@ -2,13 +2,16 @@
 
 For the Python 3 rewrite (`src/bartendro`). Pi 3B+ and Pi 4 are the supported boards.
 Raspberry Pi OS Lite (64-bit) is enough: guests order on a tablet, so the bot needs no screen
-or desktop. Bookworm (Python 3.11) runs on the desk Pi 4; Trixie (the current release, Python
-3.13) is being tried on a Pi 3B+ (2026-12-15) - see the notes in each step.
+or desktop. Set up on both Bookworm (Python 3.11, a Pi 4) and Trixie (the current release, Python
+3.13, a Pi 3B+, 2026-12-15); the steps are the same.
 
 ## 0. The SD card
 
 Use a current **Raspberry Pi Imager** from raspberrypi.com (the AppImage on Linux). An old one -
-Linux Mint's own package, 1.8.5 - writes Trixie but doesn't apply the settings below to it.
+Linux Mint's own package, 1.8.5 - writes Trixie but silently skips the settings below: the Pi boots
+with no user, SSH or Wi-Fi and never shows up on the network. To check a card before booting it, look
+at `user-data` and `network-config` on its `bootfs` partition: your user name and network should be
+in them, not just commented-out examples.
 
 - Device: your Pi model. OS: Raspberry Pi OS (other) > **Raspberry Pi OS Lite (64-bit)**.
 - Settings (Imager asks "use OS customisation?" - Edit settings):
@@ -21,6 +24,7 @@ Linux Mint's own package, 1.8.5 - writes Trixie but doesn't apply the settings b
   - **SSH:** on, public-key only, with your public key pasted in.
 - First boot takes a few minutes (it expands the card and applies the settings). Then
   `ssh bartendro@<hostname>.local`, and `sudo apt update && sudo apt full-upgrade -y && sudo reboot`.
+  `sudo` asks for the password you chose.
 
 ## 1. Serial port to the router board
 
@@ -161,10 +165,10 @@ sudo deploy/pi/setup-hotspot.sh --remove   # undo: the built-in Wi-Fi joins know
 sudo nmcli connection up bartendro-hotspot # now (down: off) - cuts off SSH over the built-in Wi-Fi
 ```
 
-- Known Wi-Fi networks stay off the built-in Wi-Fi. With a USB adapter plugged in, one tied to the
-  built-in Wi-Fi (like the one Raspberry Pi Imager sets up) is moved to the adapter; without one,
-  it just no longer connects by itself. One tied to no device is barred from the built-in Wi-Fi
-  and uses the adapter.
+- Known Wi-Fi networks (like the one Raspberry Pi Imager sets up) are barred from the built-in
+  Wi-Fi and connect on a USB adapter whenever one is plugged in. Everything goes by hardware
+  address: with an adapter in, `wlan0` and `wlan1` can swap from one boot to the next (seen on the
+  Pi 3B+).
 - A network the adapter doesn't know yet: `sudo nmcli --ask device wifi connect <network> ifname
   wlan1` (you type the password; the adapter may be `wlan0` if it took that name first). With no
   adapter and no Ethernet, SSH in over the hotspot: join it, then `ssh <user>@10.42.0.1`.

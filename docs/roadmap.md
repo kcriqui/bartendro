@@ -11,7 +11,8 @@ Python 3.11: keep the code 3.11-compatible. One codebase, per-bot config.
 **A Pi 3B+ (1 GB) should be enough** now that guests use tablets and phones and the bot needs no
 screen of its own (no Chromium kiosk on the Pi). On a Pi 4 (2026-12-15) the web app uses about
 90 MB and the whole system (Bookworm Lite, hotspot, USB Wi-Fi) about 240 MB, idling at ~1% CPU.
-Not yet run on a 3B+: try it, and watch for under-voltage on the router's 5 V with pumps running.
+Set up on a 3B+ with Trixie the same day: all tests pass, pages load in under 0.5 s, ~90 MB for
+the app, 2 dispensers found. Still to check there: under-voltage with pumps running.
 
 ## Milestones
 

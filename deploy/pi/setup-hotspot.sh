@@ -16,10 +16,9 @@
 #   hardware address: a USB adapter can take the name wlan0), open (no password - security comes
 #   before any public release), 10.42.0.1/24; NetworkManager's own dnsmasq hands out addresses.
 #   It connects by itself at boot.
-# - Wi-Fi networks the Pi knows stay off the built-in Wi-Fi, and use a USB Wi-Fi adapter instead
-#   if one is plugged in: one tied to the built-in Wi-Fi (like the one Raspberry Pi Imager sets up)
-#   is untied and barred from it, so it reconnects on the adapter with its saved password (no
-#   adapter: it no longer connects by itself); one tied to no device is barred from it.
+# - Wi-Fi networks the Pi knows (like the one Raspberry Pi Imager sets up) are barred from the
+#   built-in Wi-Fi and untied from any wlanN name, so they connect on a USB Wi-Fi adapter when one
+#   is plugged in, with their saved password. One tied to another adapter's address is left alone.
 # - Warns if, once the hotspot is up, there'd be no other way in (no Ethernet link, no adapter
 #   with a known network): then only the hotspot itself, ssh <user>@10.42.0.1.
 # - dnsmasq drop-in: every name resolves to the bot, so any address (bartendro.com...) opens the menu.
@@ -117,9 +116,10 @@ command -v nft >/dev/null || missing="$missing nftables"
 command -v dnsmasq >/dev/null || missing="$missing dnsmasq-base"
 [ -z "$missing" ] || { apt-get update -q && apt-get install -y -q $missing; }
 
-# The connection (recreated, so a changed name or address takes effect).
+# The connection (recreated, so a changed name or address takes effect). Tied to the built-in Wi-Fi
+# by hardware address only: wlan0 and wlan1 can swap from one boot to the next.
 nmcli connection delete "$NAME" >/dev/null 2>&1 || true
-nmcli connection add type wifi con-name "$NAME" ifname "$DEVICE" ssid "$SSID" \
+nmcli connection add type wifi con-name "$NAME" ifname "*" ssid "$SSID" \
     802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 \
     802-11-wireless.mac-address "$MAC" \
     ipv4.method shared ipv4.addresses "$ADDRESS/24" ipv6.method disabled \
@@ -130,23 +130,22 @@ nmcli connection add type wifi con-name "$NAME" ifname "$DEVICE" ssid "$SSID" \
 KNOWN=0
 if [ "${1:-}" != "--no-boot" ]; then
     while IFS=$'\x1f' read -r c mac ifname barred; do
-        if [ "$mac" = "$MAC" ] || [ "$ifname" = "$DEVICE" ]; then
-            if [ -n "$ADAPTERS" ]; then
-                nmcli connection modify "$c" connection.interface-name "" 802-11-wireless.mac-address "" \
-                    connection.autoconnect yes +802-11-wireless.mac-address-blacklist "$MAC"
-                echo "\"$c\" moves to the USB Wi-Fi adapter ($ADAPTERS) at the next boot"
-                KNOWN=$((KNOWN + 1))
-            else
-                nmcli connection modify "$c" connection.autoconnect no
-                echo "\"$c\" is tied to the built-in Wi-Fi: it no longer connects by itself"
-            fi
-        elif [ -z "$mac" ] && [ -z "$ifname" ]; then
-            [[ "$barred" == *"$MAC"* ]] || nmcli connection modify "$c" +802-11-wireless.mac-address-blacklist "$MAC"
-            echo "\"$c\" may no longer use the built-in Wi-Fi${ADAPTERS:+ (it can use $ADAPTERS)}"
+        if [ -n "$mac" ] && [ "$mac" != "$MAC" ]; then
+            echo "\"$c\" stays as it is (tied to another adapter's hardware address)"
             [ -z "$ADAPTERS" ] || KNOWN=$((KNOWN + 1))
-        else
-            echo "\"$c\" stays as it is (another adapter)"
+            continue
+        fi
+        # Untie it from the built-in Wi-Fi and from any wlanN name, and bar it from the built-in one
+        # by hardware address: it then connects on whatever adapter is plugged in, now or later.
+        changes=(connection.interface-name "" 802-11-wireless.mac-address "")
+        if [ "$mac" = "$MAC" ] || [ "$ifname" = "$DEVICE" ]; then changes+=(connection.autoconnect yes); fi
+        [[ "$barred" == *"$MAC"* ]] || changes+=(+802-11-wireless.mac-address-blacklist "$MAC")
+        nmcli connection modify "$c" "${changes[@]}"
+        if [ -n "$ADAPTERS" ]; then
+            echo "\"$c\" uses the USB Wi-Fi adapter ($ADAPTERS), from the next boot at the latest"
             KNOWN=$((KNOWN + 1))
+        else
+            echo "\"$c\" may no longer use the built-in Wi-Fi: it connects when a USB Wi-Fi adapter is plugged in"
         fi
     done < <(wifi_clients)
 fi
