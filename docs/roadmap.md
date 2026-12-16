@@ -8,11 +8,11 @@ router board, peristaltic dispensers and AVR firmware (`firmware/`, unchanged). 
 "manhattanbot") on the 3-port mini-router. **Pi 3B+ or Pi 4 only**, on Raspberry Pi
 OS Bookworm (Python 3.11) or Trixie (3.13): keep the code 3.11-compatible. One codebase, per-bot config.
 
-**A Pi 3B+ (1 GB) is enough** now that guests use tablets and phones and the bot needs no
+**A Pi 3B+ (1 GB) is the choice** now that guests use tablets and phones and the bot needs no
 screen of its own (no Chromium kiosk on the Pi). On a Pi 4 (2026-12-15) the web app uses about
 90 MB and the whole system (Bookworm Lite, hotspot, USB Wi-Fi) about 240 MB, idling at ~1% CPU.
 Set up on a 3B+ with Trixie the same day: all tests pass, pages take 0.05-0.3 s, ~90 MB for
-the app, 2 dispensers found. Still to check there: under-voltage with pumps running.
+the app, 2 dispensers found. A Pi 4 is about twice as fast, but the 3B+ is fast enough. Still to check there: under-voltage with pumps running.
 
 ## Milestones
 
@@ -29,12 +29,13 @@ the app, 2 dispensers found. Still to check there: under-voltage with pumps runn
    liquid-level calibration page, "feeling lucky" / shotbot UI / turbo options.
 4. **Recipe database** - done 2026-10-01: `src/bartendro/data/classics.toml`, 62 drinks
    ([recipes.md](recipes.md)).
-5. **Install script / systemd service, NetworkManager hotspot, Chromium kiosk** - started:
+5. **Install script / systemd service, NetworkManager hotspot** - started:
    the web app starts at boot (`deploy/pi/install-service.sh`, 2026-12-13) and the built-in Wi-Fi
    is the party hotspot from every boot (`deploy/pi/setup-hotspot.sh`). Parties without internet
    (hotspot, captive menu, the time from the tablet; the router's clock chip isn't usable yet): [plan](plans/2026-12-12-offline-party-network-and-clock.md).
-   Includes SD-card protection and the kiosk for the Waveshare 10.1" screen
-   ([project-notes.md](project-notes.md#pi-model-and-performance-2026-10-02)).
+   Includes SD-card protection ([project-notes.md](project-notes.md#pi-model-and-performance-2026-10-02)).
+   Dropped 2026-12-15: a Chromium kiosk on a screen attached to the bot - guests and Admin use
+   tablets and phones.
    Setting up a new SD card is documented ([pi-setup.md](pi-setup.md)), login user `bartendro`.
    To do: cut it down to Raspberry Pi Imager, then one script.
 

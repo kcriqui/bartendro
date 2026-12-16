@@ -7,6 +7,9 @@ rules in [recipes.md](recipes.md); workflow in [development.md](development.md);
 
 ## Touchscreen for the 15-pump bots (2026-10-01)
 
+**No longer needed (2026-12-15):** guests and Admin use tablets and phones on the bot's hotspot,
+which works well, so the bots get no screen of their own. Kept below in case that changes.
+
 Kevin plans to buy the **Waveshare 10.1" capacitive touch display with aluminium case** (1280x800,
 bonded glass, HDMI + USB-C; Amazon ASIN B0C2V6J4F9, $115.99). He prefers HDMI + USB touch over
 DSI/GPIO displays. On a Pi 3B+/4: HDMI for video, the display's USB-C port to a Pi USB-A port for
@@ -197,6 +200,11 @@ Scale2x (too smoothed). Pixel Operator (CC0, 16 px) wasn't reachable to try.
 Measured on Kevin's PC (Ryzen 9 7945HX), after the speed-up in 6dc26c6: guest pages ~6 ms, ~100 MB
 for the Python app; pages are gzipped to ~10-12 KB. Estimates below are rough (Python on a Pi 4 is
 maybe 8-10x slower than that PC, a Pi 3B+ another 2-3x) - measure on the real boards.
+
+**Measured 2026-12-15** (same SD card in both, simulated pumps, on the Pi itself), Pi 3B+ / Pi 4:
+guest menu 0.04 / 0.02 s, drink editor 0.18 / 0.09, Drinks list 0.31 / 0.17, Dispensers 0.21 / 0.11,
+Plan 0.17 / 0.09 (first time 1.5 / 0.78). The Pi 4 is about twice as fast; the **Pi 3B+ is the
+choice**: fast enough, and the bots need no screen, so the kiosk estimates below no longer matter.
 
 - **Pi 4, 2 GB** - recommended for the 15-pump bots with the Waveshare 10" kiosk: the Chromium
   kiosk takes 300-500 MB; menu pages maybe ~50-60 ms. 1 GB works if the kiosk is the only thing

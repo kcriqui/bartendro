@@ -179,7 +179,7 @@ commands until the router's reset restarts it.
   thread pool and pours run in a background thread, but Python runs one thread at a time and the
   work is mostly waiting on the serial / I2C link. Several processes would break the pour lock,
   the shared status, the WebSocket broadcast and the cache, and could fight over the serial port.
-  On a Pi 4 the other cores go to Chromium (kiosk), the hotspot and the OS. If heavy computing ever
+  The other cores go to the hotspot and the OS. If heavy computing ever
   appears, move it to a separate worker process, not the one that owns the pumps.
 - Not worth doing before measuring on a Pi: making the ~32 KB inline robot SVG a cached file;
   caching "what can be made" on admin pages.

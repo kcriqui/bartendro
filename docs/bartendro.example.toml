@@ -15,7 +15,7 @@ dispensers = 15      # warn if discovery finds a different number (leave out to 
 path = "/var/lib/bartendro/bartendro.db"   # relative paths are relative to this file
 
 [ui]
-screen = true        # touchscreen kiosk on this bot
+screen = false       # a touchscreen on the bot itself (not planned: tablets and phones do it)
 
 # A 3-pump bot on the mini-router, phone only:
 #

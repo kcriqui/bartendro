@@ -17,7 +17,7 @@ def test_defaults_without_a_file(tmp_path, monkeypatch):
 
 def test_example_file_parses():
     cfg = config.load(EXAMPLE)
-    assert cfg.hardware.ports == 15 and cfg.hardware.dispensers == 15 and cfg.ui.screen
+    assert cfg.hardware.ports == 15 and cfg.hardware.dispensers == 15 and not cfg.ui.screen
     assert cfg.database_path() == Path("/var/lib/bartendro/bartendro.db")
 
 

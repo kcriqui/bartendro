@@ -45,7 +45,7 @@ docs/pi-setup.md -- Pi setup (UART, I2C, install) and the first hardware test
 Done so far: milestone 1 (hardware layer + command-line test tool), milestone 2 (database,
 importer for old `bartendro.db` files, per-bot config), a first web app (milestone 3) and a
 bundled recipe collection with a bottle planner (milestone 4). Next: install scripts (systemd,
-hotspot, kiosk). `ui/` stays until the new code pours correctly on real bots.
+hotspot). `ui/` stays until the new code pours correctly on real bots.
 
     pip install -e ".[dev]" && pytest
     bartendro-hw --sim 15 discover

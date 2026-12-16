@@ -129,7 +129,7 @@ and the wanted-drinks list are not carried over. The admin password is kept but 
 ## 6. Web app
 
 ```
-.venv/bin/bartendro-web            # http://<pi address>:8080 from a phone, or the Pi's own screen
+.venv/bin/bartendro-web            # http://<pi address>:8080 from a phone or tablet
 ```
 
 It uses the config file for the hardware and database. The old Python 2 server must not run
@@ -265,14 +265,6 @@ like the 15-port router (same I2C address and commands), so everything above app
   the top.
 - Pulsed pours stop and start the motors several times per drink: listen for stutter, check the
   totals still match a scale (each burst is whole ticks; the last burst takes the remainder).
-- **Sim page on the Pi's own screen** (needs `bartendro-web --sim 15` on the Pi, no pumps): open
-  `/sim` in a second Chromium window on the Pi next to the kiosk menu (ideally a party with the LED
-  sign on) and check the menu still scrolls and responds smoothly, and `top` shows how much CPU
-  Chromium and `bartendro-web` take with and without the sim window. The sim page redraws 15
-  glowing LED rings up to 60 times a second, even when idle; the glow (CSS drop-shadow) is the
-  likely cost. Watching it from a phone or PC costs the Pi almost nothing (the server sends ~10
-  small updates a second). If it's sluggish: add a light mode (no glow, ~20 fps, no redraw when
-  nothing changed) to `static/sim.js`.
 
 ## When the web app won't start
 
