@@ -215,6 +215,9 @@ expected to fail (strict: fixing one means removing its mark).
   on the bot's WiFi can use admin. Kiosk on localhost and phones at the same time.
 - **Look:** the original Bartendro theme by default (colours from `ui/content/static/css/bartendro.css`,
   logo and robot images).
+- **Corner of every page:** the Bartendro logo, and the build date and time under the party name
+  (`build.py`: the last commit in a clone, the image's BUILD file in the demo) until there are release
+  numbers. A party's own logo is the home screen's banner.
 - **Menu:** "Our Favorites" (six: 3 rows of 2 in portrait, 2 rows of 3 in landscape; each card is one button,
   `_drinks.html`, also used by the category pages; shots look the same in green) + a button per category (`/menu/<section>`) + All drinks.
   A drink with several spirits is in each spirit's section (Long Island: Vodka, Tequila, Rum, Gin);
