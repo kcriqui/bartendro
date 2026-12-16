@@ -198,7 +198,7 @@ expected to fail (strict: fixing one means removing its mark).
   phone that slept or lost Wi-Fi mid-pour kept it until the page was reloaded.
   `tests/test_app_js.py` runs the real app.js in Node against a stub page (skipped without Node).
 - **Stopping the service** (2026-12-15): `/ws` and `/ws/sim` watch for their socket closing
-  (`_until_closed`); they only send, and with nothing to send they used to keep uvicorn from
+  (`until_closed` in `web/site.py`); they only send, and with nothing to send they used to keep uvicorn from
   ever finishing its shutdown, so every restart on the Pi ran into systemd's 30 s and was killed.
   After uvicorn has shut down, `Bot.shutdown()` refuses new actions, gives a pour in progress
   20 s to end and be logged, then tells every motor to stop. A pour still running after that is

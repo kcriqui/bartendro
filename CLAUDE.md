@@ -28,7 +28,7 @@ Private (`.claude/memory/`, not on GitHub):
 - [Operations](.claude/memory/operations.md) - working with Kevin, reaching the Pis, 15 simulated pumps on the Pi, checking a change on this PC, NAS access, the hosted demo, redeploying
 - [Demo logs](.claude/memory/demo-logs.md) - what the demo's access logs have shown
 - [Bring-up log](.claude/memory/bring-up-log.md) - first real-hardware work from 2026-12-11: pump tests, router, RTC, hotspot, Pi 3B+ on Trixie
-- [Code review findings](.claude/memory/code-review-findings.md) - the 2026-12-15 review: what was fixed, what is still open ([brief](.claude/memory/code-review-brief.md))
+- [Code review findings](.claude/memory/code-review-findings.md) - the two 2026-12-15 reviews: what was fixed, what is still open ([brief](.claude/memory/code-review-brief.md))
 
 Public (`docs/`):
 - [docs/roadmap.md](docs/roadmap.md) - goal and milestones
