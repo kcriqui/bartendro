@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -64,18 +65,30 @@ def remove_database(path: str | Path) -> None:
 
 def copy_database(src: str | Path, dst: str | Path) -> None:
     """Copy a database that may be in use to `dst` (replaced) as one plain file. A copy of
-    just the file can miss the last commits (they are in <file>-wal) or catch it half-written."""
-    if not Path(src).is_file():
+    just the file can miss the last commits (they are in <file>-wal) or catch it half-written.
+    The copy is made beside `dst` and swapped in when it is complete, so what was at `dst` is
+    still there if the copy fails."""
+    src, dst = Path(src), Path(dst)
+    if not src.is_file():
         raise FileNotFoundError(f"{src} does not exist")
-    uri = Path(src).resolve().as_uri()
+    if dst.exists() and src.samefile(dst):  # replacing it would delete the database
+        raise shutil.SameFileError(f"{dst} is the database itself: give another file to copy it to")
+    uri = src.resolve().as_uri()
     # In a folder we can't write to (a container image), SQLite can't read a write-ahead-log
     # database the normal way; nobody else can be writing it there either.
-    how = "mode=ro" if os.access(Path(src).resolve().parent, os.W_OK) else "immutable=1"
-    remove_database(dst)
-    with contextlib.closing(sqlite3.connect(f"{uri}?{how}", uri=True)) as a, \
-            contextlib.closing(sqlite3.connect(dst)) as b:
-        a.backup(b)
-        b.execute("PRAGMA journal_mode=DELETE")
+    how = "mode=ro" if os.access(src.resolve().parent, os.W_OK) else "immutable=1"
+    partial = dst.with_name(dst.name + ".partial")
+    remove_database(partial)  # left by a copy that was killed
+    try:
+        with contextlib.closing(sqlite3.connect(f"{uri}?{how}", uri=True)) as a, \
+                contextlib.closing(sqlite3.connect(partial)) as b:
+            a.backup(b)
+            b.execute("PRAGMA journal_mode=DELETE")
+        for suffix in ("-wal", "-shm", "-journal"):  # the old dst's: they'd be taken for the new one's
+            Path(f"{dst}{suffix}").unlink(missing_ok=True)
+        os.replace(partial, dst)
+    finally:
+        remove_database(partial)
 
 
 def _alembic_config(engine: Engine):

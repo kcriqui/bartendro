@@ -1,0 +1,264 @@
+"""The JSON API behind the pages' buttons (static/app.js calls it), and the /ws socket that sends
+the bot's status and pour events to every open screen.
+
+The bot refuses what it can't do by raising BusyError (answered as 409) or CantPourError (400),
+each with {"error": "..."}: see create_app(). Actions that run pumps answer 202 at once and the
+work goes on in the background; the screens follow it through /ws.
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+
+from ..bot import CantPourError, HandStep
+from ..db import options, recipes
+from ..db.menu import (
+    display_name,
+    makeable_drinks,
+    pumped_and_on_hand,
+    resolve_line,
+    scale_recipe,
+    strength_of,
+)
+from ..db.models import Dispenser, Drink, Ingredient, RecipeItem
+from .site import SiteDep, drinks_using, guest_event, one_line, ticks_per_ml_from_page, until_closed
+
+router = APIRouter()
+
+
+class MakeRequest(BaseModel):
+    size_ml: float | None = None
+    strength: int = 0
+    tartness: int = 0
+
+
+class RunRequest(BaseModel):
+    ms: int = Field(2000, gt=0)
+    reverse: bool = False
+
+
+class CleanRequest(BaseModel):
+    which: str = "all"
+
+
+class PumpRequest(BaseModel):
+    ingredient: str = ""            # name; "" = empty
+    ticks_per_ml: float | None = None
+
+
+class PreviewRow(BaseModel):
+    ingredient: str
+    amount: str = ""
+    unit: str = "parts"
+    step: str = "after"
+
+
+class PreviewRequest(BaseModel):
+    size_ml: float | None = None
+    rows: list[PreviewRow] = []
+
+
+# -------------------------------------------------------------------- status
+
+@router.get("/api/status")
+def api_status(site: SiteDep):
+    return guest_event(site.bot.status())
+
+
+@router.post("/api/reset")
+def api_reset(site: SiteDep):
+    site.bot.reset()
+    return site.bot.status()
+
+
+@router.post("/api/check-levels", status_code=202)
+def api_check_levels(site: SiteDep):
+    site.bot.check_levels(background=True)
+    return {"ok": True}
+
+
+# -------------------------------------------------------------------- drinks
+
+@router.get("/api/drink/{drink_id}/plan")
+def api_plan(drink_id: int, site: SiteDep, size_ml: float | None = None, strength: int = 0, tartness: int = 0):
+    """What ordering this drink would pour, for the drink page: nothing moves."""
+    plan = site.bot.plan_drink(drink_id, size_ml, strength, tartness)
+    with site.sessions() as s:
+        bottles = {d.number: d.ingredient.name for d in s.scalars(select(Dispenser))
+                   if d.ingredient is not None}
+
+    def pumped(amounts: dict[int, float]) -> list[dict]:
+        return [{"dispenser": number, "ingredient": display_name(bottles.get(number, "?")), "ml": round(ml, 1)}
+                for number, ml in sorted(amounts.items())]
+
+    def by_hand(steps: list[HandStep]) -> list[dict]:
+        return [{"ingredient": display_name(h.ingredient), "ml": None if h.ml is None else round(h.ml, 1),
+                 "text": h.text} for h in steps]
+
+    return {"name": display_name(plan.name), "size_ml": plan.size_ml,
+            "pumps": pumped(plan.pumps), "pre_pumps": pumped(plan.pre_pumps),
+            "before": by_hand(plan.before), "after": by_hand(plan.after),
+            "instructions": plan.instructions, "finish": plan.finish}
+
+
+@router.post("/api/drink/{drink_id}/make", status_code=202)
+def api_make(drink_id: int, req: MakeRequest, site: SiteDep):
+    plan = site.bot.make_drink(drink_id, req.size_ml, req.strength, req.tartness, background=True)
+    return {"pouring": display_name(plan.name), "ml": round(plan.pumped_ml)}
+
+
+@router.post("/api/shot/{number}", status_code=202)
+def api_shot(number: int, site: SiteDep):
+    # The amounts of shots and test pours are the bot's options: a request can't ask for more.
+    plan = site.bot.shot(number, background=True)
+    return {"pouring": display_name(plan.name), "ml": round(plan.pumped_ml)}
+
+
+@router.post("/api/continue")
+def api_continue(site: SiteDep):
+    """Between the two stages of a pour: the guest has done the by-hand steps."""
+    site.bot.continue_pour()
+    return {"ok": True}
+
+
+@router.post("/api/cancel-pour")
+def api_cancel_pour(site: SiteDep):
+    site.bot.continue_pour(cancel=True)
+    return {"ok": True}
+
+
+@router.post("/api/drink-preview")
+def api_drink_preview(req: PreviewRequest, site: SiteDep):
+    """What the drink editor's unsaved rows would pour: per line pumped / by hand / missing,
+    ml, and the drink's ABV and standard drinks. Nothing is saved."""
+    with site.sessions() as s, s.no_autoflush:
+        by_name = {i.name.lower(): i for i in s.scalars(select(Ingredient))}
+        drink = Drink(name="preview", items=[])
+        errors = []
+        for n, row in enumerate(req.rows):
+            name = one_line(row.ingredient)
+            if not name:
+                continue
+            try:
+                parts, amount, unit, step = recipes.row_line(row.amount, row.unit, row.step)
+            except ValueError as e:
+                errors.append(f"{name}: {e}")
+                continue
+            # a name no ingredient has: a stand-in with an id below 0, shown as "new ingredient"
+            ing = by_name.get(name.lower()) or Ingredient(id=-1 - n, name=name, abv=0.0,
+                                                           alcoholic=False, manual=False)
+            drink.items.append(RecipeItem(ingredient=ing, ingredient_id=ing.id, parts=parts,
+                                          amount=amount, unit=unit, step=step, position=n))
+        if recipes.mixes_parts_and_ml(i.unit for i in drink.items if i.parts is not None):
+            errors.append(recipes.MIXED_UNITS[0].upper() + recipes.MIXED_UNITS[1:])
+        size = req.size_ml or float(options.get(s, "drink_size"))  # what the pour uses
+        amounts = scale_recipe(drink, size)
+        pumped, on_hand = pumped_and_on_hand(s, site.bot.dispenser_count)
+        lines = []
+        for i in drink.items:
+            how = resolve_line(i, pumped, on_hand) if i.ingredient.id > 0 else "new"
+            ml = amounts.get(i.ingredient_id)
+            lines.append({"ingredient": i.ingredient.name, "how": how or "missing",
+                          "ml": None if ml is None else round(ml, 1),
+                          "text": i.hand_text if i.parts is None else "", "step": i.step,
+                          "by_hand": i.by_hand})
+        total, abv, std = strength_of([(i.ingredient, amounts[i.ingredient_id]) for i in drink.items
+                                       if i.ingredient_id in amounts])
+        s.rollback()
+    return {"lines": lines, "size_ml": round(size), "total_ml": round(total), "abv": round(abv, 1),
+            "std_drinks": round(std, 2), "errors": errors}
+
+
+# --------------------------------------------------------------------- pumps
+
+@router.post("/api/dispenser/{number}")
+def api_set_dispenser(number: int, req: PumpRequest, site: SiteDep):
+    """Put a bottle on a pump (by ingredient name; "" = empty) and/or set its calibration."""
+    bot = site.bot
+    if not 1 <= number <= bot.dispenser_count:
+        raise CantPourError(f"no dispenser #{number}")
+    with site.sessions() as s:
+        d = s.get(Dispenser, number) or Dispenser(number=number)
+        s.add(d)
+        name = one_line(req.ingredient)
+        if name:
+            ing = s.scalar(select(Ingredient).where(func.lower(Ingredient.name) == name.lower()))
+            if ing is None:
+                raise CantPourError(f"no ingredient called {name!r} - add it under Ingredients first")
+            if ing.manual:
+                raise CantPourError(f"{ing.name} is marked as never going on a pump")
+            d.ingredient = ing
+        else:
+            d.ingredient = None
+        d.ticks_per_ml = ticks_per_ml_from_page(req.ticks_per_ml)
+        s.commit()
+        # what the pump's card shows next: the drinks this bottle is in, and the size of the menu
+        makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count)
+        makes = drinks_using(makeable, d.ingredient) if d.ingredient else []
+        result = {"ingredient": d.ingredient.name if d.ingredient else "", "makes": len(makes),
+                  "drinks": [{"id": drink_id, "name": drink_name} for drink_id, drink_name in makes],
+                  "menu": len(makeable)}
+    site.recheck_soon()
+    return result
+
+
+@router.post("/api/dispenser/{number}/test", status_code=202)
+def api_test(number: int, site: SiteDep):
+    site.bot.test_dispense(number, background=True)
+    return {"ok": True}
+
+
+@router.post("/api/dispenser/{number}/clean", status_code=202)
+def api_clean_pump(number: int, site: SiteDep):
+    site.bot.clean_pump(number, background=True)
+    return {"ok": True}
+
+
+@router.post("/api/dispenser/{number}/run", status_code=202)
+def api_run(number: int, req: RunRequest, site: SiteDep):
+    site.bot.run_pump(number, req.ms, req.reverse, background=True)
+    return {"ok": True}
+
+
+@router.post("/api/pumps/run", status_code=202)
+def api_run_all(req: RunRequest, site: SiteDep):
+    """Every pump with a bottle: prime all the lines, or (reverse) empty them."""
+    site.bot.run_pumps(None, req.ms, req.reverse, background=True)
+    return {"ok": True}
+
+
+@router.post("/api/clean", status_code=202)
+def api_clean(req: CleanRequest, site: SiteDep):
+    site.bot.clean(req.which, background=True)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- the socket
+
+@router.websocket("/ws")
+async def ws(websocket: WebSocket, site: SiteDep):
+    """Sends the bot's status now, then every event as it happens (create_app's lifespan puts
+    them in each socket's queue), until the socket closes."""
+    await websocket.accept()
+    site.log_socket(websocket)
+    events: asyncio.Queue = asyncio.Queue()
+    site.clients.add(events)
+    closed = asyncio.create_task(until_closed(websocket))
+    try:
+        await websocket.send_json(guest_event({"type": "status", **site.bot.status()}))
+        while not closed.done():
+            event = asyncio.create_task(events.get())
+            await asyncio.wait({event, closed}, return_when=asyncio.FIRST_COMPLETED)
+            if not event.done():
+                event.cancel()
+                break
+            await websocket.send_json(event.result())
+    except (WebSocketDisconnect, RuntimeError):
+        pass  # closed by the browser
+    finally:
+        closed.cancel()
+        site.clients.discard(events)

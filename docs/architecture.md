@@ -16,6 +16,10 @@ comment (e.g. "discovery retries are now bounded").
   18/16/22.
 - `driver.py` - port of `ui/bartendro/router/driver.py` plus the pour loop of
   `mixer._dispense_recipe` (amounts under 20 ml go at half speed, except in "matched" pours).
+  How a pour reads in the code: `pour_jobs()` turns ml into ticks per pump, `pour_schedule()`
+  plans the bursts, and `Driver.pour_ml()` loops over a `_Pour` (the bursts still to start, the
+  pumps running, the slow-downs due) until every pump has stopped. `measure_speeds()` is one
+  `_start_speed_step` / `_time_speed_step` pair per speed.
   **Pour mixing** (2026-10-31, new): `pour_schedule()` plans when each pump runs - "matched"
   (default since 2026-12-12) starts every pump at once, the longest at the cap and each other at
   the PWM duty (`SPEED_CURVE`, measured dry; `MIN_SPEED` 128 - pumps stall below ~112) that makes
@@ -68,6 +72,10 @@ comment (e.g. "discovery retries are now bounded").
   finds things right. Pumps are numbered in the order found, so a missing one would otherwise
   shift every later pump to the next bottle. Without `dispensers` in the config the count isn't
   checked. Discovery asks a port again if even one byte came back.
+  **Only a Reset clears ERROR / CURRENT_SENSE** (`Bot._fault`, 2026-12-15): cleaning, running a
+  pump, a test pour and a level check are allowed on a bot that needs a reset, and afterwards it
+  says so again (they used to end in READY). `bartendro-web --sim N` is a bot of its own: N
+  pumps, no count checked, whatever the config file found says about the real bot.
 - `simulator.py` - fake router + dispensers speaking the real protocol, modelled on the firmware
   source (see "The simulator follows the firmware" below). `connect.py` - open the
   hardware or the simulator; on hardware, `Driver.connect()` reuses the dispensers the last
@@ -91,7 +99,18 @@ dispenser plan, shots, test dispense, pump runs, clean (all / left #5-#11 / righ
 15-pump bot, or one pump), levels, CURRENT_SENSE / ERROR states + reset. `background=True` runs the
 pumping in a thread; listeners get status / pour events.
 
-**Web (`web/`)** - `create_app(bot)`: pages, JSON API under `/api`, WebSocket `/ws`. `server.py` =
+**Web (`web/`)** - `create_app(bot)` in `__init__.py` only puts the app together; the pages are in
+one module per group, each an `APIRouter` (split up 2026-12-15, same URLs):
+- `site.py` - `Site`: what every page shares (the bot, the database, the templates, the open
+  screens, the party being shown, the cached menu) and the small helpers. Handlers get it as
+  `site: SiteDep`.
+- `guest.py` - menu, drink page, shots, the "is this the internet?" answers for the hotspot.
+- `admin.py` - dispensers, on hand, ingredients, options, logs. `admin_drinks.py` - drink list and
+  editor, loading recipes, the bottle plan. `admin_parties.py` - parties and their logos.
+- `api.py` - JSON API under `/api` and WebSocket `/ws`. `simpage.py` - the simulator page `/sim`
+  and `/ws/sim` (only mounted with simulated pumps).
+
+`server.py` =
 `bartendro-web [--sim N] [--sim-view-only] [--dev] [--start-from FILE] [--access-log FILE] [--showcase] [--banner ...]
 [--no-uploads]`, port 8080. `templates/`, `static/` (style.css, app.js, led-font.js), `theme.py`
 (party colours -> CSS variables; logos in `<db dir>/uploads`).

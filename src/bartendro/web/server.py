@@ -29,6 +29,17 @@ from ..hw.router import RouterError
 log = logging.getLogger("bartendro")
 
 
+def pumps_to_use(sim: int | None, hw) -> tuple[int, int, int | None]:
+    """(pumps to simulate or 0 for the hardware, router ports, pumps that must be found), from
+    --sim and the [hardware] part of the config. `--sim N` is a bot of its own: the config
+    found may be the real bot's (/etc/bartendro), and its pump count and router size would put
+    a simulated copy on the same computer in ERROR ("found 15 of 2 pumps"). Simulated pumps
+    are always all found, so their number isn't checked."""
+    if sim:
+        return sim, max(hw.ports, sim), None
+    return (hw.simulate if sim is None else 0), hw.ports, hw.dispensers
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="bartendro-web", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -61,7 +72,7 @@ def main(argv=None) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
     hw = cfg.hardware
-    simulate = args.sim if args.sim is not None else hw.simulate
+    simulate, ports, expected = pumps_to_use(args.sim, hw)
     db_path = args.db or cfg.database_path()
     if args.showcase and args.start_from:
         print("error: use --showcase or --start-from, not both", file=sys.stderr)
@@ -92,10 +103,10 @@ def main(argv=None) -> int:
     from . import create_app
     try:
         with open_driver(device=hw.serial_device or None, i2c_bus=hw.i2c_bus, simulate=simulate,
-                         status_led=hw.status_led, ports=hw.ports) as driver:
+                         status_led=hw.status_led, ports=ports) as driver:
             log.info("found %d dispenser(s)%s", driver.count(), " (simulated)" if simulate else "")
             # a different number than the config's: bot.start() looks once more, then refuses to pour
-            bot = Bot(driver, sessions, expected_dispensers=hw.dispensers)
+            bot = Bot(driver, sessions, expected_dispensers=expected)
             bot.start()
             power = None
             if not simulate:

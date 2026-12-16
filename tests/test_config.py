@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from bartendro import config
+from bartendro.web.server import pumps_to_use
 
 EXAMPLE = Path(__file__).parent.parent / "docs" / "bartendro.example.toml"
 
@@ -48,3 +49,16 @@ def test_bad_config(text, msg):
 def test_missing_explicit_file(tmp_path):
     with pytest.raises(config.ConfigError, match="not found"):
         config.load(tmp_path / "nope.toml")
+
+
+
+def test_sim_on_the_command_line_is_not_the_bot_in_the_config(tmp_path):
+    # bartendro-web --sim 15 on a Pi whose /etc/bartendro config describes the real 2-pump bot
+    f = tmp_path / "bot.toml"
+    f.write_text("[hardware]\nports = 3\ndispensers = 2\n")
+    hw = config.load(f).hardware
+    assert pumps_to_use(15, hw) == (15, 15, None)  # 15 pumps on a router big enough, no count to fail
+    assert pumps_to_use(None, hw) == (0, 3, 2)     # the hardware, as the config says
+    assert pumps_to_use(0, hw) == (0, 3, 2)
+    f.write_text("[hardware]\nports = 3\ndispensers = 3\nsimulate = 3\n")
+    assert pumps_to_use(None, config.load(f).hardware) == (3, 3, 3)  # a simulated bot set up in the config

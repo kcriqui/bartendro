@@ -221,6 +221,31 @@ def test_copying_a_database_that_is_in_use(tmp_path):
         assert raw.execute("PRAGMA journal_mode").fetchone() == ("delete",)  # one plain file
 
 
+def test_copying_a_database_onto_itself_is_refused(tmp_path, capsys):
+    # it used to delete the destination first: the database was gone
+    src, link = tmp_path / "bot.db", tmp_path / "same.db"
+    filled(src).kw["bind"].dispose()
+    link.symlink_to(src)
+    for dst in (src, tmp_path / "." / "bot.db", link):
+        with pytest.raises(OSError, match="is the database itself"):
+            db_mod.copy_database(src, dst)
+    assert dbcli(["--db", str(src), "backup", str(src)]) == 2
+    assert "is the database itself" in capsys.readouterr().err
+    with sqlite3.connect(src) as raw:
+        assert raw.execute("SELECT count(*) FROM drink").fetchone()[0] > 10
+
+
+def test_a_copy_that_fails_keeps_the_old_copy(tmp_path):
+    src, dst = tmp_path / "broken.db", tmp_path / "backup.db"
+    src.write_bytes(b"not a database " * 500)
+    filled(dst).kw["bind"].dispose()
+    with pytest.raises(sqlite3.Error):
+        db_mod.copy_database(src, dst)
+    with sqlite3.connect(dst) as raw:
+        assert raw.execute("SELECT count(*) FROM drink").fetchone()[0] > 10
+    assert sorted(f.name for f in tmp_path.iterdir() if "partial" in f.name) == []
+
+
 def test_dbcli_backup(tmp_path, capsys):
     src, dst = tmp_path / "bot.db", tmp_path / "out" / "backup.db"
     filled(src)

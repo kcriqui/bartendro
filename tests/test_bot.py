@@ -466,6 +466,41 @@ def test_a_pump_stopped_part_way_needs_the_power_cycled(sessions):
     assert b.state is State.READY
 
 
+def test_only_a_reset_clears_an_error(sessions, monkeypatch):
+    # Cleaning, running a pump, a test pour and a level check are allowed on a bot that needs a
+    # reset. They used to end in READY, and the next drink came from the wrong bottles.
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    b, bus = make_bot(sessions)
+    b.expected_dispensers = 15
+    unplugged = bus.ports.pop(14)
+    b.reset()
+    assert b.state is State.ERROR
+    message = b.message
+    for action in (b.check_levels, lambda: b.clean_pump(5), lambda: b.run_pumps([1], 50),
+                   lambda: b.test_dispense(1), b.clean):
+        action()
+        assert (b.state, b.message) == (State.ERROR, message)
+    with pytest.raises(CantPourError, match="reset"):
+        b.make_drink(drink_id(sessions, "Black Russian"))
+    bus.ports[14] = unplugged
+    b.reset()
+    assert b.state is State.READY and b.message == ""
+    b.check_levels()
+    assert b.state is State.READY
+
+
+def test_a_stall_stays_until_a_reset(sessions):
+    b, bus = make_bot(sessions)
+    bus.ports[1].over_current = True
+    b.make_drink(drink_id(sessions, "Black Russian"))
+    assert b.state is State.CURRENT_SENSE
+    bus.ports[1].over_current = False
+    b.check_levels()  # what saving a bottle in Admin does
+    assert b.state is State.CURRENT_SENSE and "stalled" in b.message
+    b.reset()
+    assert b.state is State.READY
+
+
 def test_after_a_stall_the_next_drink_is_right(sessions, monkeypatch):
     monkeypatch.setattr(SimBus, "time_scale", 20.0)
     b, bus = make_bot(sessions)
