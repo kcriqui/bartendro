@@ -9,7 +9,7 @@ use relative paths into it).
 
 ## Tests and code quality
 
-- `pytest` (no hardware needed; 124 tests). `bartendro-hw --sim N ...` for the hardware CLI.
+- `pytest` (no hardware needed). `bartendro-hw --sim N ...` for the hardware CLI.
 - **Before committing, run pytest and stop if anything fails.** A `| tail` pipe hides the exit code -
   that once let a failing commit through.
 - Lint: `py -m ruff check src tests scripts` (config in pyproject; must stay clean). `ruff format`

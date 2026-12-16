@@ -145,6 +145,15 @@ sudo systemctl restart bartendro-web        # after a git pull or a config chang
 
 If the router or dispensers don't answer at start-up (24 V still off), it tries again every 15 s.
 
+**Trying a full bot without one:** a second copy with 15 simulated pumps can run beside the real app,
+on port 8081, with a throwaway copy of its database. It never opens the router. From the checkout:
+
+```
+mkdir -p /tmp/bartendro-demo
+.venv/bin/bartendro-web --sim 15 --start-from /var/lib/bartendro/bartendro.db \
+    --db /tmp/bartendro-demo/demo.db --port 8081 --banner 'Demo: simulated pumps'   # Ctrl-C stops it
+```
+
 ### Party hotspot
 
 The Pi's built-in Wi-Fi is always the bot's own open network, named after the bot (`name` in

@@ -10,13 +10,14 @@ partyrobotics. **Work on branch `modernize`.**
 - At the start of a session, read `.claude/memory/status.md`.
 - Memory for this project lives in `.claude/memory/` (in the project folder, not the per-computer
   private folder). Save new memories there. It is **gitignored** (`.claude/memory`, no trailing
-  slash - it will become a link into the private `kcriqui/claude-memory` repo): the repo is public,
+  slash - it's a link into the private `kcriqui/claude-memory` repo): the repo is public,
   so personal notes, people, addresses, IPs and NAS details go there, never in `docs/` or here.
-  A fresh clone has no `.claude/memory`: it lives in the project folder on Kevin's NAS.
+  A fresh clone has no `.claude/memory`: clone `claude-memory` beside this repo, then
+  `ln -s ../../claude-memory/bartendro .claude/memory`. Commit and push both repos.
 - Commit / push / redeploy only when Kevin asks. Run `pytest` first and stop if anything fails.
 - Never run pumps on real hardware without Kevin's go-ahead.
 - Never type passwords. Never commit secrets.
-- Keep code Python 3.11-compatible (Pi OS Bookworm). Target hardware: Pi 3B+ / Pi 4 only.
+- Keep code Python 3.11-compatible (Pi OS Bookworm; Trixie has 3.13). Target hardware: Pi 3B+ / Pi 4 only.
 - Don't bring back the static GitHub Pages demo unasked. Don't merge PR #1 unasked.
 
 ## Docs (read as needed)
@@ -24,9 +25,9 @@ partyrobotics. **Work on branch `modernize`.**
 Private (`.claude/memory/`, not on GitHub):
 - [Status & next steps](.claude/memory/status.md) - current work, what's next, backlog
 - [Decisions](.claude/memory/decisions.md) - personal / operational decisions and why, what's in public history
-- [Operations](.claude/memory/operations.md) - working with Kevin, NAS access, the hosted demo, redeploying, the log watcher
+- [Operations](.claude/memory/operations.md) - working with Kevin, reaching the Pis, 15 simulated pumps on the Pi, NAS access, the hosted demo, redeploying
 - [Demo logs](.claude/memory/demo-logs.md) - what the demo's access logs have shown
-- [Bring-up log](.claude/memory/bring-up-log.md) - first real-hardware work 2026-12-11..13: pump tests, router, RTC, hotspot
+- [Bring-up log](.claude/memory/bring-up-log.md) - first real-hardware work from 2026-12-11: pump tests, router, RTC, hotspot, Pi 3B+ on Trixie
 
 Public (`docs/`):
 - [docs/roadmap.md](docs/roadmap.md) - goal and milestones
