@@ -5,19 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from ..db import recipes
-from ..db.menu import (
-    NON_ALCOHOLIC,
-    can_make,
-    categories_of,
-    category_of,
-    load_drinks,
-    missing_for,
-    pumped_and_on_hand,
-    suggest_bottles,
-)
+from ..db.menu import NON_ALCOHOLIC, can_make, missing_for, suggest_bottles
 from ..db.models import Drink, Ingredient, RecipeItem
 from .site import SiteDep, field, one_line
 
@@ -28,23 +19,23 @@ router = APIRouter()
 
 @router.get("/admin/drinks")
 def admin_drinks(request: Request, site: SiteDep):
-    with site.sessions() as s:
-        drinks = s.scalars(select(Drink)
-                           .options(selectinload(Drink.items).selectinload(RecipeItem.ingredient))
-                           .order_by(func.lower(Drink.name))).all()
-        pumped, on_hand = pumped_and_on_hand(s, site.bot.dispenser_count)
-        names = dict(s.execute(select(Ingredient.id, Ingredient.name)).all())
-        rows = []  # (drink, its menu sections, why it is or isn't on the menu)
-        for d in drinks:
-            if can_make(d, pumped, on_hand):
-                state = "on the menu" if d.enabled else "switched off"
-            else:
-                missing = sorted(names[i] for i, _ in missing_for(d, pumped, on_hand))
-                state = "needs " + ", ".join(missing) if missing else "nothing to pump"
-            rows.append((d, ", ".join(categories_of(d)), state))
-        n_classics = len(recipes.read().get("drink", []))
-        return site.page(request, "admin/drinks.html", rows=rows, n_classics=n_classics,
-                         loaded=request.query_params.get("loaded"))
+    kept = site.kept()
+    with site.sessions() as s:  # the drinks come from `kept`; the database only gives their order
+        order = s.scalars(select(Drink.id).order_by(func.lower(Drink.name))).all()
+    pumped, on_hand = kept.stock.pumped, kept.stock.on_hand
+    rows = []  # (drink, its menu sections, why it is or isn't on the menu, its ingredients, text to filter by)
+    for d in (kept.drinks[i] for i in order if i in kept.drinks):
+        names = {i.ingredient_id: i.ingredient.name for i in d.items}
+        if can_make(d, pumped, on_hand):
+            state = "on the menu" if d.enabled else "switched off"
+        else:
+            missing = sorted(names[i] for i, _ in missing_for(d, pumped, on_hand))
+            state = "needs " + ", ".join(missing) if missing else "nothing to pump"
+        sections = ", ".join(kept.sections[d.id])
+        rows.append((d, sections, state, ", ".join(names.values()),
+                     f"{d.name} {sections} {' '.join(names.values())}".lower()))
+    return site.page(request, "admin/drinks.html", rows=rows, n_classics=recipes.bundled_count(),
+                     loaded=request.query_params.get("loaded"))
 
 
 @router.post("/admin/recipes/load")
@@ -58,7 +49,7 @@ def load_recipes(site: SiteDep):
 def admin_plan(request: Request, site: SiteDep, pumps: int = 3):
     pumps = max(1, min(15, pumps))
     with site.sessions() as s:
-        bottles, drinks = suggest_bottles(s, pumps)
+        bottles, drinks = suggest_bottles(s, pumps, drinks=site.kept().enabled)
         return site.page(request, "admin/plan.html", pumps=pumps, bottles=bottles, drinks=drinks)
 
 
@@ -74,7 +65,7 @@ def admin_drink(request: Request, drink_id: str, site: SiteDep):
         if drink is None:
             return RedirectResponse("/admin/drinks", status_code=303)
         ingredients = s.scalars(select(Ingredient).order_by(func.lower(Ingredient.name))).all()
-        categories = sorted({category_of(d) for d in load_drinks(s, enabled_only=False)} | {NON_ALCOHOLIC})
+        categories = sorted({sections[0] for sections in site.kept().sections.values()} | {NON_ALCOHOLIC})
         return site.page(request, "admin/drink.html", drink=drink, ingredients=ingredients,
                          categories=categories, units=recipes.EDITOR_UNITS, blank_rows=BLANK_EDITOR_ROWS,
                          created=request.query_params.get("created", ""))

@@ -30,6 +30,7 @@ Private (`.claude/memory/`, not on GitHub):
 - [Bring-up log](.claude/memory/bring-up-log.md) - first real-hardware work from 2026-12-11: pump tests, router, RTC, hotspot, Pi 3B+ on Trixie
 - [Code review findings](.claude/memory/code-review-findings.md) - the two 2026-12-15 reviews: what was fixed, what is still open ([brief](.claude/memory/code-review-brief.md))
 - [UI speed brief](.claude/memory/ui-speed-brief.md) - page times on the Pi 3B+ and the rules for the UI speed review
+- [UI speed findings](.claude/memory/ui-speed-findings.md) - where the time went, what was built (items 1-8) and measured, what is left
 
 Public (`docs/`):
 - [docs/roadmap.md](docs/roadmap.md) - goal and milestones

@@ -1,16 +1,19 @@
 import hashlib
 import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import select
+from sqlalchemy import event, func, select
+from sqlalchemy.exc import IntegrityError
 
-from bartendro.db import make_engine, open_db, options, upgrade
+from bartendro.db import Changes, make_engine, open_db, options, upgrade
 from bartendro.db.importer import ImportError_, import_legacy
 from bartendro.db.menu import makeable_drinks, pumped_and_on_hand, scale_recipe
-from bartendro.db.models import Base, Dispenser, Drink, Ingredient, Kind, Level, PourLog, RecipeItem
+from bartendro.db.models import Base, Dispenser, Drink, Ingredient, Kind, Level, Option, PourLog, RecipeItem
 from bartendro.dbcli import main as dbcli
 
 DEFAULT_DB = Path(__file__).parent.parent / "ui" / "bartendro.db.default"
@@ -368,3 +371,65 @@ def test_import_recipes_and_bottles_only(tmp_path, session):
     assert options.get(session, "metric") is False  # the old db's metric=1 not imported
     assert len(session.scalars(select(Drink)).all()) == 3
     assert session.get(Dispenser, 1).ingredient_id == 2
+
+
+
+# ------------------------------------------------------------------ speed (Pi 3B+)
+
+
+def test_all_options_come_from_one_read(session):
+    """Every page asks for all of them: one by one it was a query each, half a simple page's time."""
+    options.set(session, "drink_size", 120)
+    options.set(session, "metric", True)
+    session.add(Option(key="shot_size", value="a lot"))  # can't be read as a number: the default counts
+    session.commit()
+    reads = []
+    event.listen(session.get_bind(), "before_cursor_execute",
+                 lambda _conn, _cursor, statement, *_: reads.append(statement) if "SELECT" in statement else None)
+    everything = options.get_all(session)
+    assert len(reads) == 1
+    assert everything == {key: options.get(session, key) for key in options.DEFAULTS}
+    assert everything["drink_size"] == 120 and everything["metric"] is True
+    assert everything["shot_size"] == options.DEFAULTS["shot_size"]
+
+
+def test_changes_counts_every_change_but_the_pour_log(tmp_path):
+    """db.Changes tells the web app when to read its drink lists again. A pour-log row doesn't
+    count (it is written after every drink); a change by another program does."""
+    path = tmp_path / "c.db"
+    Session = open_db(path)
+    with Session() as s:
+        s.add(Ingredient(name="Vodka"))
+        s.commit()
+    changes = Changes(Session)
+    start = changes.version()
+    with Session() as s:  # reading, and a commit with nothing in it, change nothing
+        assert len(s.scalars(select(Ingredient)).all()) == 1
+        s.commit()
+    assert changes.version() == start
+
+    with changes.quiet() as s:
+        s.add(PourLog(ingredient_id=1, size_ml=30))
+        s.commit()
+    assert changes.version() == start
+    with Session() as s:  # ...and the row is there, for every other session
+        assert s.scalar(select(func.count()).select_from(PourLog)) == 1
+        s.get(Ingredient, 1).on_hand = True
+        s.commit()
+    changed = changes.version()
+    assert changed != start
+
+    other_program = "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); " \
+                    "c.execute('UPDATE ingredient SET on_hand = 0'); c.commit()"
+    subprocess.run([sys.executable, "-c", other_program, str(path)], check=True)
+    assert changes.version() != changed
+
+    # a quiet write that fails (the drink was deleted during the pour) leaves the connection usable
+    with pytest.raises(IntegrityError), changes.quiet() as s:
+        s.add(PourLog(drink_id=999, size_ml=30))
+        s.commit()
+    with changes.quiet() as s:
+        s.add(PourLog(ingredient_id=1, size_ml=30))
+        s.commit()
+    with Session() as s:
+        assert s.scalar(select(func.count()).select_from(PourLog)) == 2

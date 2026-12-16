@@ -6,12 +6,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 
-from ..bot import MAX_SIZE_FACTOR
-from ..db import options
+from ..bot import MAX_SIZE_FACTOR, CantPourError
 from ..db.menu import by_category, sort_key
-from ..db.models import Dispenser, Drink, Kind
-from .site import SiteDep, slugify
+from ..db.models import Dispenser, Kind
+from .site import SiteDep, drink_plan, slugify
 
 SIZE_STEP_ML = 30  # drink size +/- buttons (old size_increment)
 
@@ -22,21 +22,24 @@ router = APIRouter()
 
 @router.get("/")
 def menu(request: Request, site: SiteDep):
+    kept = site.kept()
     with site.sessions() as s:
-        drinks, essentials = site.guest_drinks(s, request)
-        sections = [(name, slugify(name), len(ds)) for name, ds in by_category(drinks).items()]
+        drinks, essentials = site.guest_drinks(kept, s, request)
+        sections = [(name, slugify(name), len(ds))
+                    for name, ds in by_category(drinks, sections=kept.sections).items()]
         # "All drinks" counts each drink once even if it's in several sections
         return site.page(request, "menu.html", essentials=essentials, sections=sections, total=len(drinks))
 
 
 @router.get("/menu/{slug}")
 def menu_section(request: Request, slug: str, site: SiteDep):
+    kept = site.kept()
     with site.sessions() as s:
-        drinks, _ = site.guest_drinks(s, request)
+        drinks, _ = site.guest_drinks(kept, s, request)
         if slug == "all":
             title, chosen = "All drinks", sorted(drinks, key=sort_key)
         else:
-            sections = by_category(drinks)
+            sections = by_category(drinks, sections=kept.sections)
             title = next((n for n in sections if slugify(n) == slug), None)
             if title is None:
                 return RedirectResponse("/", status_code=303)
@@ -46,27 +49,33 @@ def menu_section(request: Request, slug: str, site: SiteDep):
 
 @router.get("/drink/{drink_id}")
 def drink_page(request: Request, drink_id: int, site: SiteDep):
-    with site.sessions() as s:
-        drink = s.get(Drink, drink_id)
-        if drink is None:
-            return RedirectResponse("/", status_code=303)
-        size = drink.size_ml or int(options.get(s, "drink_size"))
-        # sweeter / tarter only does something with a sweet or tart ingredient in the mix
-        tart_or_sweet = any(i.parts is not None and i.ingredient.kind in (Kind.TART, Kind.SWEET)
-                            for i in drink.items)
-        return site.page(request, "drink.html", drink=drink, size=size, size_step=SIZE_STEP_ML,
-                         tart_or_sweet=tart_or_sweet,
-                         max_size=size * MAX_SIZE_FACTOR, taster=int(options.get(s, "taster_size")))
+    kept = site.kept()
+    drink = kept.drinks.get(drink_id)
+    if drink is None:
+        return RedirectResponse("/", status_code=303)
+    size = drink.size_ml or int(kept.opts["drink_size"])
+    # sweeter / tarter only does something with a sweet or tart ingredient in the mix
+    tart_or_sweet = any(i.parts is not None and i.ingredient.kind in (Kind.TART, Kind.SWEET)
+                        for i in drink.items)
+    # The amounts the page opens with go in the page itself: what it would otherwise fetch from
+    # /api/drink/<id>/plan as soon as it has loaded (a second request, 0.15 s on a Pi 3B+).
+    try:
+        first_plan = drink_plan(kept, drink_id, size)
+    except CantPourError as e:
+        first_plan = {"error": str(e)}
+    return site.page(request, "drink.html", drink=drink, size=size, size_step=SIZE_STEP_ML,
+                     tart_or_sweet=tart_or_sweet, first_plan=first_plan,
+                     max_size=size * MAX_SIZE_FACTOR, taster=int(kept.opts["taster_size"]))
 
 
 @router.get("/shots")
 def shots(request: Request, site: SiteDep):
     with site.sessions() as s:
-        dispensers = s.scalars(select(Dispenser).where(
+        dispensers = s.scalars(select(Dispenser).options(joinedload(Dispenser.ingredient)).where(
             Dispenser.number <= site.bot.dispenser_count, Dispenser.ingredient_id.is_not(None))
             .order_by(Dispenser.number)).all()
         return site.page(request, "shots.html", dispensers=dispensers,
-                         shot_size=int(options.get(s, "shot_size")))
+                         shot_size=int(site.kept().opts["shot_size"]))
 
 
 # ------------------------------------------------- "is this the internet?" checks

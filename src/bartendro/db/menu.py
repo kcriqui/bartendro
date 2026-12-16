@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
+from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -38,9 +40,9 @@ def display_name(name: str) -> str:
     return " ".join([*front, base, *back])
 
 
-def _with_generics(session: Session, ids: set[int]) -> set[int]:
-    """`ids` plus every generic they belong to (Tito's -> Vodka; Tequila, Reposado -> Tequila)."""
-    parents = dict(session.execute(select(Ingredient.id, Ingredient.generic_id)).all())
+def _with_generics(parents: dict[int, int | None], ids: set[int]) -> set[int]:
+    """`ids` plus every generic they belong to (Tito's -> Vodka; Tequila, Reposado -> Tequila).
+    `parents`: {ingredient id: its generic's id, or None}."""
     have: set[int] = set()
     for ing in ids:
         while ing is not None and ing not in have:
@@ -49,19 +51,55 @@ def _with_generics(session: Session, ids: set[int]) -> set[int]:
     return have
 
 
-def pumped_and_on_hand(session: Session, dispenser_count: int | None = None) -> tuple[set[int], set[int]]:
-    """(ingredients the pumps can pour, ingredients the guest can add by hand), each with the
-    generics they stand in for. Pumped: on a dispenser (only the first `dispenser_count` if
-    given; not ones that are out when the level sensors are on). By hand: marked on hand.
+class Bottle(NamedTuple):
+    """A pump with a bottle on it."""
+    number: int             # the dispenser's
+    name: str               # the ingredient in the bottle
+    chain: tuple[int, ...]  # that ingredient's id, then its generic's and so on up (Tito's, Vodka)
+    out: bool               # empty, going by its level sensor (never with the sensors switched off)
+
+
+@dataclass(frozen=True)
+class Stock:
+    """What the bot has to make drinks from (stock()): the ingredients the pumps can pour and
+    the ones the guest can add by hand, each with the generics they stand in for, and the
+    pumps with a bottle."""
+    pumped: set[int]
+    on_hand: set[int]
+    bottles: list[Bottle]
+
+
+def stock(session: Session, dispenser_count: int | None = None, sensors: bool | None = None) -> Stock:
+    """Read what's on the pumps and on hand, in two queries. Pumped: on a dispenser (only the
+    first `dispenser_count` if given; not bottles that are out when the level sensors are on).
+    By hand: marked on hand. `sensors`: option use_liquid_level_sensors, if already read.
     Port of mixer.get_available_drink_list's booze list, plus the on-hand list."""
-    q = select(Dispenser).where(Dispenser.ingredient_id.is_not(None))
+    if sensors is None:
+        sensors = options.get(session, "use_liquid_level_sensors")
+    ingredients = session.execute(select(Ingredient.id, Ingredient.generic_id, Ingredient.name,
+                                         Ingredient.on_hand)).all()
+    parents = {i.id: i.generic_id for i in ingredients}
+    names = {i.id: i.name for i in ingredients}
+    q = select(Dispenser.number, Dispenser.ingredient_id, Dispenser.level) \
+        .where(Dispenser.ingredient_id.is_not(None)).order_by(Dispenser.number)
     if dispenser_count is not None:
         q = q.where(Dispenser.number <= dispenser_count)
-    if options.get(session, "use_liquid_level_sensors"):
-        q = q.where(Dispenser.level != Level.OUT)
-    pumped = {d.ingredient_id for d in session.scalars(q)}
-    on_hand = set(session.scalars(select(Ingredient.id).where(Ingredient.on_hand)))
-    return _with_generics(session, pumped), _with_generics(session, on_hand)
+    bottles = []
+    for number, ingredient_id, level in session.execute(q):
+        chain, ing = [], ingredient_id
+        while ing is not None and len(chain) <= 10:  # 10 steps up at most, as a guard against a loop
+            chain.append(ing)
+            ing = parents.get(ing)
+        bottles.append(Bottle(number, names[ingredient_id], tuple(chain), bool(sensors) and level is Level.OUT))
+    return Stock(pumped=_with_generics(parents, {b.chain[0] for b in bottles if not b.out}),
+                 on_hand=_with_generics(parents, {i.id for i in ingredients if i.on_hand}),
+                 bottles=bottles)
+
+
+def pumped_and_on_hand(session: Session, dispenser_count: int | None = None) -> tuple[set[int], set[int]]:
+    """(ingredients the pumps can pour, ingredients the guest can add by hand): see stock()."""
+    have = stock(session, dispenser_count)
+    return have.pumped, have.on_hand
 
 
 def resolve_line(item: RecipeItem, pumped: set[int], on_hand: set[int]) -> str | None:
@@ -206,13 +244,16 @@ def category_of(drink: Drink) -> str:
     return categories_of(drink)[0]
 
 
-def by_category(drinks: list[Drink], every_section: bool = True) -> dict[str, list[Drink]]:
+def by_category(drinks: list[Drink], every_section: bool = True,
+                sections: dict[int, list[str]] | None = None) -> dict[str, list[Drink]]:
     """{section: drinks}, sections alphabetical with Liqueurs & Wine and Non-alcoholic last. A
     drink with several spirits is in each of their sections (`every_section=False`: only its
-    main one, e.g. for pickers that must list each drink once)."""
+    main one, e.g. for pickers that must list each drink once). `sections`: {drink id:
+    categories_of(drink)}, if already worked out."""
     out: dict[str, list[Drink]] = {}
     for d in drinks:
-        for section in categories_of(d) if every_section else [category_of(d)]:
+        of = sections[d.id] if sections is not None else categories_of(d)
+        for section in of if every_section else of[:1]:
             out.setdefault(section, []).append(d)
     order = sorted(out, key=lambda c: (c in (LIQUEURS, NON_ALCOHOLIC), c == NON_ALCOHOLIC, c.lower()))
     return {c: sorted(out[c], key=sort_key) for c in order}
@@ -220,10 +261,10 @@ def by_category(drinks: list[Drink], every_section: bool = True) -> dict[str, li
 
 # ------------------------------------------------------------------ planning helpers
 
-def _pumped_needs(session: Session, enabled_only: bool = True) -> dict[int, set[int]]:
+def _pumped_needs(drinks: list[Drink]) -> dict[int, set[int]]:
     """{drink id: ingredient ids that need a pump} - measured, pumpable lines; counted amounts
     and never-pumped things are assumed to be added by hand."""
-    return {d.id: needs for d in load_drinks(session, enabled_only)
+    return {d.id: needs for d in drinks
             if (needs := {i.ingredient_id for i in d.items if i.pumpable and i.parts is not None})}
 
 
@@ -251,43 +292,76 @@ def one_bottle_away(session: Session, dispenser_count: int | None = None,
             for (ing_id, by_hand), unlocked in ranked]
 
 
-def suggest_bottles(session: Session, pumps: int, keep: list[int] | None = None,
-                    beam: int = 30) -> tuple[list[Ingredient], list[Drink]]:
-    """The bottles for `pumps` pumps that make the most drinks, and those drinks (_best_bottles)."""
-    needs = _pumped_needs(session)
+def suggest_bottles(session: Session, pumps: int, keep: list[int] | None = None, beam: int = 30,
+                    drinks: list[Drink] | None = None) -> tuple[list[Ingredient], list[Drink]]:
+    """The bottles for `pumps` pumps that make the most drinks, and those drinks (_best_bottles).
+    `drinks`: load_drinks, if already loaded."""
+    if drinks is None:
+        drinks = load_drinks(session)
+    needs = _pumped_needs(drinks)
     start = tuple(dict.fromkeys(keep or []))[:pumps]
     order = _best_bottles(tuple(sorted(tuple(sorted(n)) for n in needs.values())), start, pumps, beam)
-    drinks = [session.get(Drink, d) for d, n in needs.items() if n <= set(order)]
-    return [session.get(Ingredient, i) for i in order], sorted(drinks, key=sort_key)
+    bottles = {i.id: i for i in session.scalars(select(Ingredient).where(Ingredient.id.in_(order)))}
+    made = [d for d in drinks if d.id in needs and needs[d.id] <= set(order)]
+    return [bottles.get(i) for i in order], sorted(made, key=sort_key)
 
 
 @lru_cache(maxsize=32)
 def _best_bottles(recipes: tuple[tuple[int, ...], ...], start: tuple[int, ...], pumps: int,
                   beam: int) -> tuple[int, ...]:
-    """Ingredient ids, best first. Remembered per set of recipes (over a second on a Pi 3B+), so
-    any change to what the drinks need is worked out afresh. `recipes`: the ids each drink needs.
+    """Ingredient ids, best first. Remembered per set of recipes, so any change to what the
+    drinks need is worked out afresh. `recipes`: the ids each drink needs.
 
     Pick `pumps` bottles that make the most (enabled) drinks. Beam search: keeps the `beam`
     best partial sets at each step (scored by drinks completed, then how close the rest are),
     so it isn't fooled by a bottle that completes one drink on its own. `start`: ingredient ids
     that must be among them. For planning a small bot; counted amounts and never-pumped
-    things are assumed to be added by hand."""
-    needs = [frozenset(r) for r in recipes]
-    candidates = sorted(set().union(*needs))
+    things are assumed to be added by hand.
 
-    def score(chosen: frozenset) -> tuple[int, int]:
-        done = sum(1 for n in needs if n <= chosen)
-        near = sum(len(n & chosen) for n in needs if len(n - chosen) <= 1)
+    Written for a slow computer (15 pumps took 10 s on a Pi 3B+ with sets of ids, 0.7 s like
+    this): a set of bottles is one whole number with a bit per ingredient, and a bigger set's
+    score comes from the score of the set it grew from, looking only at the drinks the added
+    bottle is in."""
+    candidates = sorted(set().union(*recipes))
+    bit = {ing: 1 << n for n, ing in enumerate(sorted({*candidates, *start}))}
+    needs = [sum(bit[i] for i in recipe) for recipe in recipes]  # each drink's bottles, as bits
+    drinks_with = {c: [need for need in needs if need & bit[c]] for c in candidates}
+
+    def score(chosen: int) -> tuple[int, int]:
+        """(drinks these bottles make, bottles in hand for the drinks at most one bottle short)."""
+        done = near = 0
+        for need in needs:
+            missing = need & ~chosen
+            if not missing:
+                done += 1
+            if not missing & (missing - 1):  # nothing missing, or just one bottle
+                near += (need & chosen).bit_count()
         return done, near
 
-    layer = {frozenset(start): start}
+    def score_with(chosen: int, was: tuple[int, int], c: int) -> tuple[int, int]:
+        """score() of `chosen` plus bottle c, given score(chosen): only drinks with c in them change."""
+        done, near = was
+        for need in drinks_with[c]:
+            missing = need & ~chosen & ~bit[c]  # what the drink still lacks once c is there
+            if not missing:                     # c was the last one (it counted as one short before)
+                done += 1
+                near += 1
+            elif not missing & (missing - 1):   # one short now: it starts to count
+                near += (need & chosen).bit_count() + 1
+        return done, near
+
+    first = 0
+    for ing in start:
+        first |= bit[ing]
+    layer = {first: (start, score(first))}  # bottles as bits -> (their ids in the order picked, score)
     for _ in range(len(start), pumps):
-        grown: dict[frozenset, tuple] = {}
-        for chosen, order in layer.items():
+        grown: dict[int, tuple[tuple[int, ...], tuple[int, int]]] = {}
+        for chosen, (order, was) in layer.items():
             for c in candidates:
-                if c not in chosen:
-                    grown.setdefault(chosen | {c}, order + (c,))
+                more = chosen | bit[c]
+                if more != chosen and more not in grown:
+                    grown[more] = (order + (c,), score_with(chosen, was, c))
         if not grown:
             break
-        layer = dict(sorted(grown.items(), key=lambda kv: score(kv[0]), reverse=True)[:beam])
-    return layer[max(layer, key=score)]
+        layer = dict(sorted(grown.items(), key=lambda kv: kv[1][1], reverse=True)[:beam])
+    return max(layer.values(), key=lambda picked: picked[1])[0]

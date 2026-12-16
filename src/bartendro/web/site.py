@@ -1,5 +1,5 @@
-"""What the pages and API handlers share: the bot, the database, the templates, the menu cache
-and the settings create_app() was given, in one `Site`.
+"""What the pages and API handlers share: the bot, the database, the templates, the drinks
+kept in memory (`Kept`) and the settings create_app() was given, in one `Site`.
 
 A handler gets it by asking for a `site: SiteDep` parameter (FastAPI fills it in):
 
@@ -18,8 +18,10 @@ import asyncio
 import json
 import logging
 import logging.handlers
+import threading
 import time
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -31,10 +33,10 @@ from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
 from .. import __version__
-from ..bot import Bot, BusyError, CantPourError, valid_ticks_per_ml
+from ..bot import Bot, BusyError, CantPourError, HandStep, plan_pour, valid_ticks_per_ml
 from ..build import build_label
-from ..db import generation, options
-from ..db.menu import categories_of, display_name, makeable_drinks, uses
+from ..db import options
+from ..db.menu import Stock, can_make, categories_of, display_name, load_drinks, sort_key, stock, uses
 from ..db.models import Drink, Ingredient, Party
 from ..hw.driver import MAX_TICKS_PER_ML, MIN_TICKS_PER_ML, TICKS_PER_ML
 from ..hw.power import Watcher as PowerWatcher
@@ -46,7 +48,7 @@ HERE = Path(__file__).parent
 ML_PER_OZ = 29.57  # the old UI used 30
 PREVIEW_COOKIE = "preview_party"
 ESSENTIALS = 6     # drinks in "Our Favorites": 3 rows of 2 in portrait, 2 rows of 3 in landscape
-MENU_CACHE_SECONDS = 60  # also catch changes made by another process (bartendro-db)
+KEEP_AT_MOST = 600  # s: what is kept from the database is read again by then, change or no change
 PAGE_FILES = ("style.css", "app.js", "led-font.js")  # what every page loads from static/
 
 
@@ -148,6 +150,66 @@ def access_logger(path: Path | None):
     return record
 
 
+# ------------------------------------------------------- kept from the database
+
+@dataclass(frozen=True)
+class Kept:
+    """What the pages need again and again and what is slow to read on a Pi (0.1 s for the
+    drinks on a 3B+), read once and used until the database changes: see Site.kept().
+
+    The drinks are shared by every request and their session is closed: everything a page
+    reads from them is loaded, and nothing may change them or add them to a session. A page
+    that edits a drink loads its own."""
+    key: tuple                      # what it was read for: (the database's version, how many dispensers)
+    at: float                       # when (time.monotonic)
+    opts: dict                      # options.get_all
+    stock: Stock                    # what's on the pumps and on hand
+    drinks: dict[int, Drink]        # every drink by id, with its lines and their ingredients
+    sections: dict[int, list[str]]  # drink id -> its menu sections (categories_of)
+    enabled: list[Drink]            # the drinks switched on in Admin > Drinks
+    menu: list[Drink]               # ...that can be made right now, in menu order (makeable_drinks)
+
+
+def read_kept(s: Session, key: tuple, dispenser_count: int) -> Kept:
+    opts = options.get_all(s)
+    have = stock(s, dispenser_count, opts["use_liquid_level_sensors"])
+    drinks = load_drinks(s, enabled_only=False)
+    for d in drinks:
+        for item in d.items:
+            ing, steps = item.ingredient, 0
+            while ing is not None and steps <= 10:  # its generics: loaded now, while the session is open
+                ing, steps = ing.generic, steps + 1
+    enabled = [d for d in drinks if d.enabled]
+    return Kept(key=key, at=time.monotonic(), opts=opts, stock=have, drinks={d.id: d for d in drinks},
+                sections={d.id: categories_of(d) for d in drinks}, enabled=enabled,
+                menu=sorted((d for d in enabled if can_make(d, have.pumped, have.on_hand)), key=sort_key))
+
+
+def drink_plan(kept: Kept, drink_id: int, size_ml: float | None = None, strength: int = 0,
+               tartness: int = 0) -> dict:
+    """What ordering this drink would pour, for the drink page: the amounts per pump and what
+    the guest adds by hand. Nothing moves, and nothing is read from the database: the pour
+    itself is planned again from the database when it is ordered (Bot.make_drink)."""
+    drink = kept.drinks.get(drink_id)
+    if drink is None:
+        raise CantPourError(f"no drink #{drink_id}")
+    plan = plan_pour(drink, kept.stock, kept.opts, size_ml, strength, tartness)
+    bottles = {b.number: b.name for b in kept.stock.bottles}
+
+    def pumped(amounts: dict[int, float]) -> list[dict]:
+        return [{"dispenser": number, "ingredient": display_name(bottles.get(number, "?")), "ml": round(ml, 1)}
+                for number, ml in sorted(amounts.items())]
+
+    def by_hand(steps: list[HandStep]) -> list[dict]:
+        return [{"ingredient": display_name(h.ingredient), "ml": None if h.ml is None else round(h.ml, 1),
+                 "text": h.text} for h in steps]
+
+    return {"name": display_name(plan.name), "size_ml": plan.size_ml,
+            "pumps": pumped(plan.pumps), "pre_pumps": pumped(plan.pre_pumps),
+            "before": by_hand(plan.before), "after": by_hand(plan.after),
+            "instructions": plan.instructions, "finish": plan.finish}
+
+
 # ------------------------------------------------------------------------------ Site
 
 class Site:
@@ -175,7 +237,8 @@ class Site:
         self.templates = Jinja2Templates(directory=HERE / "templates")
         self.templates.env.auto_reload = reload_templates
         self.templates.env.filters["guest"] = display_name  # "Margarita, Pineapple" -> "Pineapple Margarita"
-        self._menu_cache: dict = {"key": None}
+        self._kept: Kept | None = None
+        self._kept_lock = threading.Lock()  # one request reads, the others wait for what it read
 
     # ---------------------------------------------------------------------- pages
 
@@ -214,25 +277,27 @@ class Site:
 
     # ----------------------------------------------------------------------- menu
 
-    def makeable_now(self, s: Session) -> list[Drink]:
-        """makeable_drinks, worked out again only after a database change (db.generation) or
-        MENU_CACHE_SECONDS: it reads every drink and is most of a menu page's time. Everything
-        the guest pages read is loaded here, so the drinks still work once `s` is closed."""
-        cache = self._menu_cache
-        key = (generation(), self.bot.dispenser_count)
-        if cache["key"] != key or time.monotonic() - cache["at"] > MENU_CACHE_SECONDS:
-            drinks = makeable_drinks(s, dispenser_count=self.bot.dispenser_count)
-            for d in drinks:
-                categories_of(d)
-                for item in d.items:
-                    item.ingredient.name  # noqa: B018 - loads it now, while the session is open
-            cache.update(key=key, at=time.monotonic(), drinks=drinks)
-        return list(cache["drinks"])
+    def kept(self) -> Kept:
+        """The drinks, bottles and options, as of now: read again only when the database has
+        changed (db.Changes: any commit but a pour-log row, by this program or another), the
+        bot has found a different number of dispensers, or after KEEP_AT_MOST.
 
-    def guest_drinks(self, s: Session, request: Request) -> tuple[list[Drink], list[Drink]]:
+        The version is asked for before reading, and the reading is done in a session of its
+        own: so what is kept is never older than its version says, and a change made while it
+        was being read is noticed the next time."""
+        with self._kept_lock:
+            count = self.bot.dispenser_count
+            key = (self.bot.changes.version(), count)
+            kept = self._kept
+            if kept is None or kept.key != key or time.monotonic() - kept.at > KEEP_AT_MOST:
+                with self.sessions() as s:
+                    kept = self._kept = read_kept(s, key, count)
+            return kept
+
+    def guest_drinks(self, kept: Kept, s: Session, request: Request) -> tuple[list[Drink], list[Drink]]:
         """(drinks guests can order now, the featured ones for "Our Favorites"). With a party
         drink list: only those, featured = the party's picks in its order."""
-        drinks = self.makeable_now(s)
+        drinks = list(kept.menu)
         party = self.current_party(request, s)
         if party is not None and party.drinks:
             listed = {pd.drink_id: pd for pd in party.drinks}

@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import threading
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event, inspect
@@ -14,19 +15,39 @@ from sqlalchemy.orm import Session, sessionmaker
 
 log = logging.getLogger(__name__)
 MIGRATIONS = Path(__file__).parent / "migrations"
-_generation = 0
 
 
-@event.listens_for(Session, "after_commit")
-def _committed(_session) -> None:
-    global _generation
-    _generation += 1
+class Changes:
+    """Tells when the database has changed, so what was worked out from it (the web app's
+    drink lists) can be kept until then: version() is SQLite's own count of the commits that
+    changed the file, by this program's pages and bot and by other programs alike
+    (`bartendro-db load-recipes` while the bot runs).
 
+    One kind of commit is left out on purpose: a row added to the pour log. Nothing on the menu
+    comes from it, and it is written after every drink, just before the guest goes back to the
+    menu. SQLite doesn't count the commits of the connection that asks, so quiet() gives a
+    session on the very connection that version() asks on. Use it for the pour log only."""
 
-def generation() -> int:
-    """Goes up on every commit in this process, in any session: whatever was worked out from
-    the database (the web app's menu) is stale once it changes."""
-    return _generation
+    def __init__(self, sessions: sessionmaker[Session]):
+        self._conn = sessions.kw["bind"].connect()  # ours for good: it never goes back to the pool
+        self._raw = self._conn.connection.driver_connection
+        self._lock = threading.Lock()  # one thread at a time on that connection
+
+    def version(self) -> int:
+        """A number that is different after the database changed (PRAGMA data_version)."""
+        with self._lock:
+            return self._raw.execute("PRAGMA data_version").fetchone()[0]
+
+    @contextlib.contextmanager
+    def quiet(self):
+        """A session whose commits version() doesn't count."""
+        with self._lock:
+            try:
+                with Session(self._conn) as s:
+                    yield s
+            finally:
+                if self._raw.in_transaction:  # after a COMMIT that failed (see make_engine)
+                    self._raw.rollback()
 
 
 def make_engine(path: str | Path) -> Engine:

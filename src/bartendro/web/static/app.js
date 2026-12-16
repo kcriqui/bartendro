@@ -174,7 +174,9 @@ const Bartendro = (() => {
   });
 
   // ------------------------------------------------------------------ drink page
-  function drinkPage() {
+  // `first`: the amounts for the page as it opens, sent with the page (what /api/drink/<id>/plan
+  // would answer, or {error}); only the + and - buttons ask the bot.
+  function drinkPage(first) {
     const sec = $(".drink");
     const id = sec.dataset.drink, step = +sec.dataset.step, max = +sec.dataset.max, steps = +sec.dataset.steps;
     let size = +sec.dataset.size, strength = 0, tartness = 0, plan = null;
@@ -183,7 +185,7 @@ const Bartendro = (() => {
     const tartnessNames = { "-2": "much sweeter", "-1": "sweeter", "0": "normal", "1": "tarter", "2": "much tarter" };
     const stepName = (names, n) => names[n] || (n > 0 ? `+${n}` : `${n}`);
 
-    async function refresh() {
+    async function refresh(ready) {
       const sizeText = $("#size-text");
       if (sizeText) sizeText.textContent = amount(size);
       const st = $("#strength-text");
@@ -191,16 +193,23 @@ const Bartendro = (() => {
       const tt = $("#tartness-text");
       if (tt) tt.textContent = stepName(tartnessNames, tartness);
       const mine = ++asked;
-      let res = null, data = {};
-      try {
-        res = await fetch(`/api/drink/${id}/plan?size_ml=${size}&strength=${strength}&tartness=${tartness}`);
-        data = await res.json();
-      } catch (e) {  // no connection, or an answer that isn't JSON (a server error page)
-        res = null;
+      let ok = false, data = {};
+      if (ready) {
+        data = ready;
+        ok = !ready.error;
+      } else {
+        try {
+          const res = await fetch(`/api/drink/${id}/plan?size_ml=${size}&strength=${strength}&tartness=${tartness}`);
+          data = await res.json();
+          ok = res.ok;
+        } catch (e) {  // no connection, or an answer that isn't JSON (a server error page)
+          ok = false;
+          data = {};
+        }
       }
       if (mine !== asked) return;  // + or - was pressed again meanwhile: that answer is on its way
       const err = $("#plan-error");
-      if (!res || !res.ok) {
+      if (!ok) {
         err.textContent = data.error || "can't make this now";
         err.hidden = false;
         $("#make").disabled = true;
@@ -253,7 +262,7 @@ const Bartendro = (() => {
     $("#make").addEventListener("click", () => confirmThen(size));
     const taster = $("#taster");
     if (taster) taster.addEventListener("click", () => confirmThen(+taster.dataset.taster));
-    refresh();
+    refresh(first);
   }
 
   // --------------------------------------------------------------- admin helpers

@@ -1,4 +1,7 @@
 import json
+import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -12,7 +15,7 @@ from bartendro.bot import Bot, State
 from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
 from bartendro.db.menu import _best_bottles
-from bartendro.db.models import Dispenser, Drink, Ingredient, Party, RecipeItem
+from bartendro.db.models import Dispenser, Drink, Ingredient, Party, PourLog, RecipeItem
 from bartendro.hw.driver import TICKS_PER_ML, Driver
 from bartendro.hw.simulator import SimBus, SimDispenser
 from bartendro.web import create_app
@@ -52,6 +55,19 @@ def wait_idle(b, timeout=5):
 def black_russian(sessions):
     with sessions() as s:
         return s.scalar(select(Drink.id).where(Drink.name == "Black Russian"))
+
+
+def count_reads(sessions) -> list[int]:
+    """[n]: goes up with every SELECT on the database; set [0] = 0 before what is to be counted."""
+    count = [0]
+    event.listen(sessions.kw["bind"], "before_cursor_execute",
+                 lambda _conn, _cursor, statement, *_: count.__setitem__(0, count[0] + ("SELECT" in statement)))
+    return count
+
+
+def sent_with_the_page(page: str) -> dict:
+    """The first amounts a drink page carries, for its script."""
+    return json.loads(re.search(r"Bartendro\.drinkPage\((.*)\);</script>", page).group(1))
 
 
 def test_pages_render(env):
@@ -506,6 +522,7 @@ def test_menu_cache_and_compression(env):
     before = r.text.count('class="drink-item"')
     assert before > 0
     client.get("/menu/all")                       # served from the cache
+    assert any(m.kwargs.get("compresslevel") == 4 for m in client.app.user_middleware)  # 9 costs a Pi 3B+ 9 ms a page
     # emptying every pump is a database change: the menu is worked out again
     with sessions() as s:
         for d in s.scalars(select(Dispenser)):
@@ -624,15 +641,121 @@ def test_davids_ideas(env):
     assert "Kind of <select" in ing and "action-bar" in ing and "<h2>Edit ingredient</h2>" in ing
 
 
-def test_admin_pages_load_drinks_together(env):
-    """A few queries per page, not several per drink: each one is slow on a Pi 3B+."""
+def test_pages_read_the_database_a_few_times_not_per_drink(env):
+    """Each read costs a Pi 3B+ 1-3 ms, and there were 28-78 of them a page. The drinks, the
+    bottles and the options are kept in memory (Site.kept) until the database changes."""
     client, _b, _, sessions = env
-    count = [0]
-    event.listen(sessions.kw["bind"], "before_cursor_execute", lambda *a: count.__setitem__(0, count[0] + 1))
-    for url, most in [("/admin", 60), ("/admin/drinks", 40), (f"/admin/drink/{black_russian(sessions)}", 40)]:
+    d = black_russian(sessions)
+    count = count_reads(sessions)
+    client.get("/")  # reads what is kept
+    for url, most in [("/", 4), ("/menu/all", 4), ("/menu/vodka", 4), (f"/drink/{d}", 2), ("/shots", 3),
+                      (f"/api/drink/{d}/plan?size_ml=120&strength=1", 0), ("/admin", 12), ("/admin/drinks", 3),
+                      (f"/admin/drink/{d}", 6), ("/admin/plan?pumps=3", 3), ("/admin/options", 2)]:
         count[0] = 0
         assert client.get(url).status_code == 200
         assert count[0] <= most, (url, count[0])
+    client.post("/admin/party/new", data={"name": "Party", "drink": [str(d)]})
+    with sessions() as s:
+        pid = s.scalar(select(Party.id))
+    client.get("/")  # a new party is a change: what is kept is read again here
+    count[0] = 0
+    assert client.get(f"/admin/party/{pid}").status_code == 200
+    assert count[0] <= 5, count[0]
+
+
+def test_a_pour_does_not_make_the_menu_read_again(env):
+    """After every drink the guest goes back to the menu: that page was three times as slow
+    (0.19 s on a Pi 3B+), because the pour-log row counted as a change to the database."""
+    client, b, bus, sessions = env
+    site = client.app.state.site
+    d = black_russian(sessions)
+    kept = site.kept()
+    assert client.post(f"/api/drink/{d}/make", json={}).status_code == 202
+    wait_idle(b)
+    assert client.post("/api/shot/1").status_code == 202
+    wait_idle(b)
+    with sessions() as s:
+        assert len(s.scalars(select(PourLog)).all()) == 2  # both in the log, as before
+    assert "Black Russian" in client.get("/admin/log").text
+    assert site.kept() is kept
+
+    # with the level sensors on, a pour that empties a bottle is a change: the drink goes off the menu
+    with sessions() as s:
+        options.set(s, "use_liquid_level_sensors", True)
+        s.commit()
+    assert "Black Russian" in client.get("/menu/all").text
+    kept = site.kept()
+    bus.ports[0].level = 10  # the vodka runs out during this one
+    assert client.post(f"/api/drink/{d}/make", json={}).status_code == 202
+    wait_idle(b)
+    assert site.kept() is not kept
+    assert "Black Russian" not in client.get("/menu/all").text
+    assert client.get(f"/api/drink/{d}/plan").json() == {"error": "Vodka is out"}
+
+
+def test_a_change_by_another_program_shows_at_once(env):
+    """`bartendro-db load-recipes` while the bot runs, or sqlite3 by hand: the pages used to
+    catch up within a minute; now what is kept goes by the database file's own change count."""
+    client, _b, _, sessions = env
+    db = sessions.kw["bind"].url.database
+    drinks_before = client.get("/admin/drinks").text.count("data-filter=")
+    assert "Black Russian" in client.get("/menu/all").text
+    assert "Vodka" in client.get("/shots").text
+
+    load = "import sys; from bartendro.dbcli import main; sys.exit(main(['--db', sys.argv[1], 'load-recipes']))"
+    subprocess.run([sys.executable, "-c", load, db], check=True, capture_output=True)
+    page = client.get("/admin/drinks").text
+    assert page.count("data-filter=") > drinks_before and '<span class="muted">classic</span>' in page
+
+    by_hand = "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); " \
+              "c.execute(\"UPDATE drink SET enabled = 0 WHERE name = 'Black Russian'\"); c.commit()"
+    subprocess.run([sys.executable, "-c", by_hand, db], check=True)
+    assert "Black Russian" not in client.get("/menu/all").text
+
+
+def test_the_drink_page_brings_its_first_amounts(env):
+    """The page used to ask /api/drink/<id>/plan as soon as it had loaded: a second request
+    (0.15 s on a Pi 3B+) before the amounts showed. They are in the page now; + and - still ask."""
+    client, _b, _, sessions = env
+    d = black_russian(sessions)
+    count = count_reads(sessions)
+    page = client.get(f"/drink/{d}").text
+    plan = sent_with_the_page(page)
+    assert plan == client.get(f"/api/drink/{d}/plan").json()
+    assert {p["dispenser"] for p in plan["pumps"]} == {1, 2} and plan["size_ml"] == float(re.search(r'data-size="(\d+)"', page).group(1))
+    count[0] = 0
+    assert client.get(f"/api/drink/{d}/plan", params={"size_ml": 120, "strength": 1}).status_code == 200
+    assert count[0] == 0  # worked out from what is kept: + and - answer at once
+
+    with sessions() as s:  # a drink that can't be made now: the page says why, as the API does
+        sunrise = s.scalar(select(Drink.id).where(Drink.name == "Tequila Sunrise"))
+        s.get(Drink, d).name = "</script><script>alert(1)</script>"
+        s.commit()
+    refused = client.get(f"/api/drink/{sunrise}/plan")
+    assert refused.status_code == 400 and "no dispenser has" in refused.json()["error"]
+    assert sent_with_the_page(client.get(f"/drink/{sunrise}").text) == refused.json()
+    page = client.get(f"/drink/{d}").text  # a name can't end the script it is sent in
+    assert "<script>alert(1)" not in page and sent_with_the_page(page)["name"] == "</script><script>alert(1)</script>"
+
+
+def test_a_pour_is_planned_from_the_database_not_from_what_is_kept(env):
+    """What the pages keep in memory is for showing. If it were ever out of date, the pour must
+    still go by the bottles as the database has them."""
+    client, b, bus, sessions = env
+    site = client.app.state.site
+    d = black_russian(sessions)
+    stale = site.kept()
+    with sessions() as s:  # the vodka moves from pump 1 to pump 15, and pump 1 gets what 15 had
+        one, fifteen = s.get(Dispenser, 1), s.get(Dispenser, 15)
+        one.ingredient_id, fifteen.ingredient_id = fifteen.ingredient_id, one.ingredient_id
+        s.commit()
+    site.kept = lambda: stale  # as if the change had been missed
+    assert {p["dispenser"] for p in client.get(f"/api/drink/{d}/plan").json()["pumps"]} == {1, 2}
+    before = [bus.ports[i].snapshot()["ticks"] for i in range(15)]
+    assert client.post(f"/api/drink/{d}/make", json={}).status_code == 202
+    wait_idle(b)
+    ran = {i + 1 for i in range(15) if bus.ports[i].snapshot()["ticks"] != before[i]}
+    assert ran == {2, 15}
 
 
 def test_plan_is_remembered_until_drinks_change(env):

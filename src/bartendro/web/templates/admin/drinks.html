@@ -15,11 +15,11 @@
   in "Our Favorites" when no party list is active.</p>
 <table class="grid" id="drink-table">
   <tr><th>Drink</th><th>Section</th><th>Status</th><th title="shown on the menu">Menu</th><th title="Our Favorites on the home screen">Favorite</th></tr>
-  {% for d, category, state in rows %}
-  <tr data-filter="{{ (d.name ~ ' ' ~ category ~ ' ' ~ (d.items | map(attribute='ingredient.name') | join(' '))) | lower }}"
+  {% for d, category, state, ingredients, filter_text in rows %}
+  <tr data-filter="{{ filter_text }}"
       {% if state == 'on the menu' %}data-ok{% endif %}>
     <td data-sort="{{ d.name }}"><a href="/admin/drink/{{ d.id }}">{{ d.name }}</a>{% if d.source == "classics" %} <span class="muted">classic</span>{% endif %}
-      <br><span class="muted">{{ d.items | map(attribute="ingredient.name") | join(", ") }}</span></td>
+      <br><span class="muted">{{ ingredients }}</span></td>
     <td>{{ category }}</td>
     <td class="{{ 'level-ok' if state == 'on the menu' else 'level-low' if state == 'switched off' else 'level-out' }}">{{ state }}</td>
     <td><input type="checkbox" data-toggle="/admin/drink/{{ d.id }}/toggle/enabled" {% if d.enabled %}checked{% endif %}></td>

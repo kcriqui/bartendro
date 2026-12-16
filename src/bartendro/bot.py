@@ -24,11 +24,11 @@ import time
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from .db import options
-from .db.menu import HAND, PUMP, makeable_drinks, pumped_and_on_hand, resolve_line, scale_recipe
-from .db.models import Dispenser, Drink, Ingredient, Level, PourLog, utcnow
+from .db import Changes, options
+from .db.menu import HAND, PUMP, Stock, makeable_drinks, resolve_line, scale_recipe, stock
+from .db.models import Dispenser, Drink, Ingredient, Level, PourLog, RecipeItem, utcnow
 from .hw import protocol as p
 from .hw.driver import MAX_DISPENSE_ML, MAX_TICKS_PER_ML, MIN_TICKS_PER_ML, DriverError, OverCurrentError
 
@@ -124,10 +124,69 @@ class Plan:
         return sum(self.pumps.values()) + sum(self.pre_pumps.values())
 
 
+def plan_pour(drink: Drink, have: Stock, opts: dict, size_ml: float | None = None, strength: int = 0,
+              tartness: int = 0) -> Plan:
+    """What pouring `drink` means with these bottles (menu.stock) and options (options.get_all).
+    Reads nothing from the database: a pour is planned from what Bot.plan_drink has just read
+    there, the drink page's amounts from what the web app keeps (web/site.py)."""
+    steps = int(opts["strength_steps"])
+    if abs(strength) > steps or abs(tartness) > steps:
+        raise CantPourError(f"strength and tartness go from -{steps} to {steps}")
+    default = drink.size_ml or int(opts["drink_size"])
+    size = float(size_ml or default)
+    largest = min(MAX_DISPENSE_ML, MAX_SIZE_FACTOR * default)
+    if not MIN_DRINK_ML <= size <= largest:
+        raise CantPourError(f"drink size must be {MIN_DRINK_ML}-{largest:g} ml")
+    amounts = scale_recipe(drink, size, strength, tartness)
+    plan = Plan(drink.id, drink.name, size, {}, instructions=drink.instructions,
+                finish=drink.finish)
+    pumped, on_hand = have.pumped, have.on_hand
+    min_ml = float(opts["min_pump_ml"])
+    for item in drink.items:
+        name = item.ingredient.name
+        first = item.step == "before"  # goes in before the main pour
+        how = resolve_line(item, pumped, on_hand)
+        if how is None:
+            if item.pumpable and item.parts is not None:
+                _dispenser_for(have, item.ingredient)  # raises "no dispenser has X" / "X is out"
+            raise CantPourError(f"{name} isn't on hand")
+        ml = item.pump_ml(amounts.get(item.ingredient_id)) if how == PUMP else 0.0
+        if how == PUMP and ml < min_ml and item.ingredient_id in on_hand:
+            how = HAND  # too little to pump accurately: the guest adds it
+        if how == HAND:
+            if item.parts is None:  # a counted amount: "2 dashes"
+                step = HandStep(name, text=item.hand_text)
+            else:                   # its share of the mix, in ml
+                step = HandStep(name, amounts[item.ingredient_id])
+            (plan.before if first else plan.after).append(step)
+            continue
+        number = _dispenser_for(have, item.ingredient)
+        stage = plan.pre_pumps if first else plan.pumps
+        stage[number] = stage.get(number, 0) + ml
+    if not plan.pumps:
+        raise CantPourError(f"{drink.name} has nothing for the pumps to pour")
+    return plan
+
+
+def _dispenser_for(have: Stock, ingredient: Ingredient) -> int:
+    """The dispenser to pour `ingredient` from: one holding exactly it, else one holding a
+    brand of it (Tito's for Vodka); lowest number first; skipping bottles that are out."""
+    # (how many steps its bottle is from `ingredient`, dispenser number, out?)
+    candidates = [(b.chain.index(ingredient.id), b.number, b.out) for b in have.bottles
+                  if ingredient.id in b.chain]
+    if not candidates:
+        raise CantPourError(f"no dispenser has {ingredient.name}")
+    usable = [number for _steps, number, out in sorted(candidates) if not out]
+    if not usable:
+        raise CantPourError(f"{ingredient.name} is out")
+    return usable[0]
+
+
 class Bot:
     def __init__(self, driver, sessions: sessionmaker[Session], expected_dispensers: int | None = None):
         self.driver = driver
         self.sessions = sessions
+        self.changes = Changes(sessions)  # tells the web app when to read its drink lists again
         # How many dispensers this bot has ([hardware] dispensers in its config). Pumps are
         # numbered in the order they are found, so one that isn't found shifts every pump after
         # it to the next bottle: with a number to check against, the bot refuses to pour instead.
@@ -196,47 +255,16 @@ class Bot:
 
     def plan_drink(self, drink_id: int, size_ml: float | None = None, strength: int = 0,
                    tartness: int = 0) -> Plan:
+        """What pouring this drink means right now: everything is read from the database here
+        (the drink, the bottles, the options), so a pour never goes by something kept from earlier."""
         with self.sessions() as s:
-            drink = s.get(Drink, drink_id)
+            drink = s.scalar(select(Drink).where(Drink.id == drink_id).options(
+                selectinload(Drink.items).joinedload(RecipeItem.ingredient)))
             if drink is None:
                 raise CantPourError(f"no drink #{drink_id}")
-            steps = int(options.get(s, "strength_steps"))
-            if abs(strength) > steps or abs(tartness) > steps:
-                raise CantPourError(f"strength and tartness go from -{steps} to {steps}")
-            default = drink.size_ml or int(options.get(s, "drink_size"))
-            size = float(size_ml or default)
-            largest = min(MAX_DISPENSE_ML, MAX_SIZE_FACTOR * default)
-            if not MIN_DRINK_ML <= size <= largest:
-                raise CantPourError(f"drink size must be {MIN_DRINK_ML}-{largest:g} ml")
-            amounts = scale_recipe(drink, size, strength, tartness)
-            plan = Plan(drink.id, drink.name, size, {}, instructions=drink.instructions,
-                        finish=drink.finish)
-            pumped, on_hand = pumped_and_on_hand(s, self.dispenser_count)
-            min_ml = float(options.get(s, "min_pump_ml"))
-            for item in drink.items:
-                name = item.ingredient.name
-                first = item.step == "before"  # goes in before the main pour
-                how = resolve_line(item, pumped, on_hand)
-                if how is None:
-                    if item.pumpable and item.parts is not None:
-                        self._dispenser_for(s, item.ingredient)  # raises "no dispenser has X" / "X is out"
-                    raise CantPourError(f"{name} isn't on hand")
-                ml = item.pump_ml(amounts.get(item.ingredient_id)) if how == PUMP else 0.0
-                if how == PUMP and ml < min_ml and item.ingredient_id in on_hand:
-                    how = HAND  # too little to pump accurately: the guest adds it
-                if how == HAND:
-                    if item.parts is None:  # a counted amount: "2 dashes"
-                        step = HandStep(name, text=item.hand_text)
-                    else:                   # its share of the mix, in ml
-                        step = HandStep(name, amounts[item.ingredient_id])
-                    (plan.before if first else plan.after).append(step)
-                    continue
-                number = self._dispenser_for(s, item.ingredient)
-                stage = plan.pre_pumps if first else plan.pumps
-                stage[number] = stage.get(number, 0) + ml
-            if not plan.pumps:
-                raise CantPourError(f"{drink.name} has nothing for the pumps to pour")
-            return plan
+            opts = options.get_all(s)
+            have = stock(s, self.dispenser_count, opts["use_liquid_level_sensors"])
+            return plan_pour(drink, have, opts, size_ml, strength, tartness)
 
     def make_drink(self, drink_id: int, size_ml: float | None = None, strength: int = 0,
                    tartness: int = 0, background: bool = False) -> Plan:
@@ -410,26 +438,6 @@ class Bot:
         if options.get(s, "use_liquid_level_sensors") and d.level is Level.OUT:
             raise CantPourError(f"dispenser #{d.number} ({d.ingredient.name}) is out")
 
-    def _dispenser_for(self, s: Session, ingredient: Ingredient) -> int:
-        """The dispenser to pour `ingredient` from: one holding exactly it, else one holding a
-        brand of it (Tito's for Vodka); lowest number first; skipping bottles that are out."""
-        sensors = options.get(s, "use_liquid_level_sensors")
-        candidates = []  # (how many steps its bottle is from `ingredient`, dispenser number, out?)
-        for d in s.scalars(select(Dispenser).where(Dispenser.number <= self.dispenser_count,
-                                                   Dispenser.ingredient_id.is_not(None))):
-            # walk up from the bottle: Tito's -> Vodka -> ...
-            steps, ing = 0, d.ingredient
-            while ing is not None and ing.id != ingredient.id and steps < 10:
-                ing, steps = ing.generic, steps + 1
-            if ing is not None and ing.id == ingredient.id:
-                candidates.append((steps, d.number, bool(sensors) and d.level is Level.OUT))
-        if not candidates:
-            raise CantPourError(f"no dispenser has {ingredient.name}")
-        usable = [number for _steps, number, out in sorted(candidates) if not out]
-        if not usable:
-            raise CantPourError(f"{ingredient.name} is out")
-        return usable[0]
-
     def _pump(self, plan: Plan, pumps: dict[int, float], fast: bool = False) -> None:
         """Run one stage of a pour: {dispenser number: ml}, with each pump's calibration and
         measured speeds and the bot's mixing options. Returns when every pump has stopped."""
@@ -506,9 +514,10 @@ class Bot:
         return went_on and not self._cancelled
 
     def _log_pour(self, plan: Plan, shot_ingredient: int | None) -> None:
-        """A row in the pour log (the stats on Admin > Log)."""
+        """A row in the pour log (the stats on Admin > Log). Written so that it doesn't count as
+        a change to the database (db.Changes): the menu isn't read again after every drink."""
         try:
-            with self.sessions() as s:
+            with self.changes.quiet() as s:
                 s.add(PourLog(drink_id=plan.drink_id, ingredient_id=shot_ingredient,
                               size_ml=plan.pumped_ml))
                 s.commit()

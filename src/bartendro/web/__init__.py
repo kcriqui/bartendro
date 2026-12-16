@@ -6,7 +6,7 @@ create_app() takes a ready Bot, so tests and the server share the same code; ser
 the hardware (or the simulator) and runs it.
 
 Where things are:
-    site.py           what every handler shares: the bot, the database, the templates, the menu cache
+    site.py           what every handler shares: the bot, the database, the templates, the drinks kept in memory
     guest.py          the pages guests use: menu, drink, shots
     admin.py          Admin: dispensers, ingredients, options, logs
     admin_drinks.py   Admin > Drinks and the drink editor
@@ -84,7 +84,9 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
 
     app = FastAPI(title="Bartendro", version=__version__, lifespan=lifespan)
     app.state.site = site
-    app.add_middleware(GZipMiddleware, minimum_size=1000)  # pages to phones over the bot's WiFi
+    # Pages to phones over the bot's WiFi. Level 4, not the default 9: on a Pi 3B+ that takes 3 ms
+    # of a menu page instead of 12, for a page 2% bigger.
+    app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=4)
 
     if site.record is not None:
         @app.middleware("http")

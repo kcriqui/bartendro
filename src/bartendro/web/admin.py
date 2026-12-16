@@ -13,7 +13,7 @@ from sqlalchemy import func, select, update
 
 from .. import eventlog, journal
 from ..db import options
-from ..db.menu import load_drinks, makeable_drinks, one_bottle_away
+from ..db.menu import one_bottle_away
 from ..db.models import Dispenser, Drink, Ingredient, Kind, PourLog, RecipeItem, utcnow
 from .site import SiteDep, drinks_using, field, one_line, ticks_per_ml_from_page
 
@@ -27,15 +27,15 @@ router = APIRouter()
 @router.get("/admin")
 def admin_dispensers(request: Request, site: SiteDep):
     bot = site.bot
+    kept = site.kept()
     with site.sessions() as s:
         have = {d.number: d for d in s.scalars(select(Dispenser))}
         rows = [have.get(n) or Dispenser(number=n) for n in range(1, bot.dispenser_count + 1)]
         ingredients = s.scalars(select(Ingredient).where(~Ingredient.manual)
                                 .order_by(Ingredient.name)).all()
-        drinks = load_drinks(s)
-        makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count, drinks=drinks)
+        makeable = kept.menu
         makes = {d.number: drinks_using(makeable, d.ingredient) for d in rows if d.ingredient is not None}
-        away = one_bottle_away(s, dispenser_count=bot.dispenser_count, drinks=drinks)
+        away = one_bottle_away(s, dispenser_count=bot.dispenser_count, drinks=kept.enabled)
         # the "on hand" list: never-pumped things, whatever is ticked, and what recipes count out
         hand_ids = set(s.scalars(select(RecipeItem.ingredient_id).where(RecipeItem.parts.is_(None))))
         by_hand = s.scalars(select(Ingredient).where(

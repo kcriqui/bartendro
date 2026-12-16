@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from bartendro import bot as bot_mod
 from bartendro.bot import Bot, BusyError, CantPourError, State
@@ -590,3 +590,40 @@ def test_shutdown_stops_a_pump_running_without_a_count_but_not_one_mid_pour(sess
             break
         threading.Event().wait(0.01)
     assert b.driver.stuck() == []
+
+
+# ------------------------------------------------------------------ speed (Pi 3B+)
+
+
+def test_a_pour_is_planned_from_the_database_in_a_few_reads(sessions):
+    """Planning read the database 63 times (0.12 s on a Pi 3B+). It still reads it afresh for
+    every pour - a pour never goes by something remembered - but each thing once."""
+    b, _ = make_bot(sessions)
+    d = drink_id(sessions, "Black Russian")
+    reads = [0]
+    event.listen(sessions.kw["bind"], "before_cursor_execute",
+                 lambda _conn, _cursor, statement, *_: reads.__setitem__(0, reads[0] + ("SELECT" in statement)))
+    assert set(b.plan_drink(d).pumps) == {1, 2}
+    assert 0 < reads[0] <= 5
+    with sessions() as s:  # the vodka moves to pump 15
+        one, fifteen = s.get(Dispenser, 1), s.get(Dispenser, 15)
+        one.ingredient_id, fifteen.ingredient_id = fifteen.ingredient_id, one.ingredient_id
+        s.commit()
+    assert set(b.plan_drink(d).pumps) == {2, 15}
+
+
+def test_the_pour_log_does_not_count_as_a_change(sessions):
+    """Bot.changes tells the web app when to read its drink lists again: not after every drink."""
+    b, _ = make_bot(sessions)
+    before = b.changes.version()
+    b.make_drink(drink_id(sessions, "Black Russian"))
+    b.shot(3)
+    with sessions() as s:
+        assert [(row.drink_id is None, row.ingredient_id is None) for row in s.scalars(select(PourLog))] == \
+            [(False, True), (True, False)]
+    assert b.changes.version() == before
+    with sessions() as s:
+        s.get(Dispenser, 3).ingredient_id = None
+        s.commit()
+    assert b.changes.version() != before
+

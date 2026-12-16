@@ -59,3 +59,42 @@ def test_cleaning_pop_up_closes_when_cleaning_ends():
     cleaning = {"msg": {"type": "status", "state": "cleaning", "message": "cleaning (all)", "pouring": None}}
     during, after = play(cleaning, READY)
     assert during["shown"] and during["spinner"] and not after["shown"]
+
+
+# ------------------------------------------------------------------ the drink page
+
+PLAN = {"name": "Margarita", "size_ml": 100.0, "pumps": [{"dispenser": 2, "ingredient": "Tequila", "ml": 50.0},
+                                                        {"dispenser": 5, "ingredient": "Lime Juice", "ml": 25.0}],
+        "pre_pumps": [], "before": [{"ingredient": "Ice", "ml": None, "text": "fill the glass with"}],
+        "after": [{"ingredient": "Half and Half", "ml": 25.0, "text": ""}], "instructions": "", "finish": ""}
+ROWS = [["Ice (first, by hand)", "fill the glass with"], ["Tequila", "50 ml"], ["Lime Juice", "25 ml"],
+        ["Half and Half (after pouring, by hand)", "25 ml"]]
+
+
+def drink_page(**setup) -> list[dict]:
+    r = subprocess.run(["node", str(HERE / "drink_page_harness.js"), str(APP_JS), json.dumps(setup)],
+                       capture_output=True, text=True, timeout=30, check=False)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_the_drink_page_opens_with_the_amounts_it_was_sent():
+    bigger = {**PLAN, "size_ml": 130.0, "pumps": [{"dispenser": 2, "ingredient": "Tequila", "ml": 65.0}], "before": [], "after": []}
+    opened, tapped = drink_page(first=PLAN, taps=[["size", 1]], answer=bigger)
+    assert opened == {"asked": [], "rows": ROWS, "error": None, "make": True, "size": "100 ml"}  # nothing fetched
+    assert tapped["asked"] == ["/api/drink/7/plan?size_ml=130&strength=0&tartness=0"]  # + asks the bot
+    assert tapped["rows"] == [["Tequila", "65 ml"]] and tapped["size"] == "130 ml"
+
+
+def test_the_drink_page_says_why_a_drink_cant_be_made():
+    opened, tapped = drink_page(first={"error": "Tequila is out"}, taps=[["strength", 1]], answer=PLAN)
+    assert opened["asked"] == [] and opened["error"] == "Tequila is out" and not opened["make"]
+    assert tapped["error"] is None and tapped["make"] and tapped["rows"] == ROWS  # ...and recovers when it can
+    refused = drink_page(first=PLAN, taps=[["size", 1]], answer={"error": "drink size must be 10-200 ml"}, status=400)[1]
+    assert refused["error"] == "drink size must be 10-200 ml" and not refused["make"]
+
+
+def test_a_drink_page_sent_nothing_asks_the_bot_as_before():
+    # a page from before the update, whose script was replaced under it
+    opened, = drink_page(first=None, answer=PLAN)
+    assert opened["asked"] == ["/api/drink/7/plan?size_ml=100&strength=0&tartness=0"] and opened["rows"] == ROWS

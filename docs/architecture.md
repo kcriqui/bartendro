@@ -92,18 +92,27 @@ comment (e.g. "discovery retries are now bounded").
   A recipe's mix is all parts or all ml / cl / oz (ml count as parts), never both: the drink
   editor and the recipe loader refuse a mix (`recipes.mixes_parts_and_ml`). Counted units (dash,
   leaf, fill) aren't part of the mix and go with either. New editor rows default to parts.
-- `db.generation()` goes up on every commit (SQLAlchemy after_commit event).
+- `db.Changes` (the bot has one, `bot.changes`) tells when the database has changed:
+  `version()` is SQLite's own count of the commits that changed the file (`PRAGMA data_version`),
+  by this program or another (`bartendro-db load-recipes` while the bot runs). A pour-log row
+  is the one write that doesn't count: SQLite leaves out the commits of the connection that
+  asks, so the bot writes the pour log through `changes.quiet()`, a session on that connection.
 
 **Bot (`bot.py`)** - port of mixer.py + fsm.py. One action at a time (a lock; `BusyError`), drink ->
 dispenser plan, shots, test dispense, pump runs, clean (all / left #5-#11 / right #1-#4,#12-#15 on a
 15-pump bot, or one pump), levels, CURRENT_SENSE / ERROR states + reset. `background=True` runs the
-pumping in a thread; listeners get status / pour events.
+pumping in a thread; listeners get status / pour events. Planning is in two parts: `plan_pour(drink,
+stock, options)` works a plan out and reads nothing; `Bot.plan_drink` reads the drink, the bottles
+(`menu.stock`) and the options from the database (5 queries) and calls it. A pour always goes
+through `plan_drink`; only the drink page's amounts are worked out from what the web app keeps.
 
 **Web (`web/`)** - `create_app(bot)` in `__init__.py` only puts the app together; the pages are in
 one module per group, each an `APIRouter` (split up 2026-12-15, same URLs):
 - `site.py` - `Site`: what every page shares (the bot, the database, the templates, the open
-  screens, the party being shown, the cached menu) and the small helpers. Handlers get it as
-  `site: SiteDep`.
+  screens, the party being shown, the drinks kept in memory) and the small helpers. Handlers get
+  it as `site: SiteDep`. `site.kept()` gives a `Kept`: every drink with its ingredients and menu
+  sections, what's on the pumps and on hand, the options, and the drinks on the menu now - read
+  once and used by guest and admin pages alike until the database changes (see Speed below).
 - `guest.py` - menu, drink page, shots, the "is this the internet?" answers for the hotspot.
 - `admin.py` - dispensers, on hand, ingredients, options, logs. `admin_drinks.py` - drink list and
   editor, loading recipes, the bottle plan. `admin_parties.py` - parties and their logos.
@@ -261,21 +270,43 @@ expected to fail (strict: fixing one means removing its mark).
 ## Speed and cores (2026-10-02)
 
 - Guest pages ~6 ms on Kevin's Ryzen 9 7945HX (was ~37 ms). A Pi 4 is maybe 8-10x slower than that
-  PC. The makeable-drinks list is cached until the next commit (`db.generation()`) or 60 s;
-  templates are read once unless `--dev` (checking them per request was ~60% of the time on the NAS
-  share); responses are gzipped (menu pages ~35-40 KB -> ~10 KB).
+  PC. Templates are read once unless `--dev` (checking them per request was ~60% of the time on the
+  NAS share); responses are gzipped (menu pages ~35-40 KB -> ~10 KB).
 - **Admin pages on a Pi 3B+ (2026-12-15):** drinks are loaded with their ingredients in a few
   queries (`menu.load_drinks`), not several per drink, and the bottle plan's search is remembered
   per set of recipes (`menu._best_bottles`). Drink editor 0.59 -> 0.18 s, Drinks 0.51 -> 0.31,
   Dispensers 0.31 -> 0.21, Plan 1.6 -> 0.17 (the first time after a recipe change still 1.5).
+- **Page times on a Pi 3B+ (2026-12-16).** A read through SQLAlchemy costs 1.3-2.7 ms there
+  (SQLite itself 0.03 ms), and pages made 28-78 of them; another database would not have helped,
+  fewer reads did. What was done, with the same pages and answers as before (checked by running
+  old and new code through 16,000 requests on two databases):
+  - `Site.kept()`: the drinks, bottles and options are read once and kept until
+    `bot.changes.version()` changes, the bot finds a different number of dispensers, or 10
+    minutes pass (`KEEP_AT_MOST`). The version is asked for before reading and the reading has
+    its own session, so what is kept is never older than its version. The kept drinks are
+    shared and their session is closed: pages read them, never change them; an editing page
+    loads its own copy. Before, the menu's list was read again after every pour (the pour-log
+    commit) and every 60 s, and the admin pages read all the drinks on every load.
+  - `options.get_all` is one query (was one per option, half a simple page's time);
+    `menu.stock` reads the bottles and what's on hand in two.
+  - The drink page carries its first amounts (`Bartendro.drinkPage({...})`) instead of fetching
+    `/api/drink/<id>/plan` once loaded; + and - still ask, and that answer comes from what is kept.
+  - `menu._best_bottles` works on whole numbers with a bit per ingredient and scores a bigger
+    set from the set it grew from (15 pumps: 10.8 s -> 0.7 s; a test holds it to the plain version).
+  - gzip level 4 instead of 9 (3 ms a menu page instead of 12; pages 3-8% bigger); the bundled
+    recipes' count on Admin > Drinks is read again only when the file changes.
+
+  Median ms, old -> new: home 51 -> 21 (after a pour or a quiet minute 185 -> 21), drink page
+  with its amounts 212 -> 14, a + or - tap 154 -> 8, Shots 74 -> 20, Dispensers 232 -> 79,
+  Drinks 305 -> 67, drink editor 179 -> 32, party editor 254 -> 37, Plan 178 -> 25. The first
+  page after a change in Admin still reads everything again (about 0.18 s).
 - **One process, about one core, by design.** uvicorn runs one worker; page requests use a small
   thread pool and pours run in a background thread, but Python runs one thread at a time and the
   work is mostly waiting on the serial / I2C link. Several processes would break the pour lock,
   the shared status, the WebSocket broadcast and the cache, and could fight over the serial port.
   The other cores go to the hotspot and the OS. If heavy computing ever
   appears, move it to a separate worker process, not the one that owns the pumps.
-- Not worth doing before measuring on a Pi: making the ~32 KB inline robot SVG a cached file;
-  caching "what can be made" on admin pages.
+- Not worth doing before measuring on a Pi: making the ~32 KB inline robot SVG a cached file.
 
 ## Schema changes
 

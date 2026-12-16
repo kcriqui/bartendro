@@ -1,17 +1,21 @@
+import os
 from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
 
-from bartendro.db import open_db, recipes
+from bartendro.db import copy_database, open_db, recipes
 from bartendro.db.importer import import_legacy
 from bartendro.db.menu import (
     LIQUEURS,
     NON_ALCOHOLIC,
+    _best_bottles,
+    _pumped_needs,
     by_category,
     categories_of,
     category_of,
     display_name,
+    load_drinks,
     makeable_drinks,
     one_bottle_away,
     spirit_of,
@@ -222,6 +226,72 @@ def test_suggest_bottles_for_a_small_bot(session):
     tequila = ing(session, "Tequila").id
     bottles, drinks = suggest_bottles(session, 3, keep=[tequila])
     assert bottles[0].name == "Tequila" and len(drinks) >= 1
+
+
+def _best_bottles_plainly(recipes, start, pumps, beam):
+    """The bottle planner as it was first written, with sets of ingredient ids: easy to check by
+    eye, and 15 times slower than menu._best_bottles (10 s for 15 pumps on a Pi 3B+)."""
+    needs = [frozenset(r) for r in recipes]
+    candidates = sorted(set().union(*needs))
+
+    def score(chosen):
+        done = sum(1 for n in needs if n <= chosen)
+        near = sum(len(n & chosen) for n in needs if len(n - chosen) <= 1)
+        return done, near
+
+    layer = {frozenset(start): start}
+    for _ in range(len(start), pumps):
+        grown = {}
+        for chosen, order in layer.items():
+            for c in candidates:
+                if c not in chosen:
+                    grown.setdefault(chosen | {c}, order + (c,))
+        if not grown:
+            break
+        layer = dict(sorted(grown.items(), key=lambda kv: score(kv[0]), reverse=True)[:beam])
+    return layer[max(layer, key=score)]
+
+
+@pytest.mark.parametrize("database", ["the bundled recipes", "the bot's database"])
+def test_the_fast_bottle_planner_picks_what_the_plain_one_does(tmp_path, database):
+    """Same bottles in the same order, whatever is asked: equal scores must fall the same way."""
+    if database == "the bundled recipes":
+        Session = open_db(tmp_path / "r.db")
+        with Session() as s:
+            recipes.load(s)
+    else:
+        copy_database(Path(__file__).parent.parent / "deploy" / "demo-bot.db", tmp_path / "bot.db")
+        Session = open_db(tmp_path / "bot.db")
+    with Session() as s:
+        needs = tuple(sorted(tuple(sorted(n)) for n in _pumped_needs(load_drinks(s)).values()))
+    ids = sorted(set().union(*needs))
+    asked = 0
+    for pumps, beams in ((1, (1, 30)), (2, (1, 4, 30)), (3, (1, 4, 30)), (5, (4, 30)), (9, (30,)), (15, (30,))):
+        for start in ((), (ids[3],), (ids[10], ids[1]), (10**6,), (ids[0], 10**6)):  # 10**6: in no drink
+            for beam in beams:
+                if len(start) <= pumps:
+                    assert _best_bottles(needs, start, pumps, beam) == \
+                        _best_bottles_plainly(needs, start, pumps, beam), (pumps, start, beam)
+                    asked += 1
+    assert asked > 40
+    assert _best_bottles((), (), 3, 30) == () and _best_bottles((), (7,), 3, 30) == (7,)  # no drinks at all
+
+
+def test_bundled_count_reads_the_file_only_when_it_changed(tmp_path, monkeypatch):
+    """Admin > Drinks shows it on a button: reading the file each time was 43 ms on a Pi 3B+."""
+    copy = tmp_path / "classics.toml"
+    copy.write_bytes(recipes.bundled_path().read_bytes())
+    reads = []
+    read = recipes.read
+    monkeypatch.setattr(recipes, "bundled_path", lambda: copy)
+    monkeypatch.setattr(recipes, "read", lambda path=None: reads.append(path) or read(path))
+    n = recipes.bundled_count()
+    assert n == len(read()["drink"]) and recipes.bundled_count() == n and len(reads) == 1
+    text = copy.read_text(encoding="utf-8")
+    copy.write_text(text + '\n[[drink]]\nname = "One More"\ningredients = [[1, "parts", "Vodka"], [2, "parts", "Orange Juice"]]\n',
+                    encoding="utf-8")
+    os.utime(copy, ns=(copy.stat().st_atime_ns, copy.stat().st_mtime_ns + 1_000_000))  # whatever the clock's steps
+    assert recipes.bundled_count() == n + 1 and len(reads) == 2
 
 
 def test_one_bottle_away(session):

@@ -8,11 +8,10 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import selectinload
 from starlette.datastructures import UploadFile
 
-from ..db.menu import by_category, makeable_drinks
-from ..db.models import Drink, Party, PartyDrink
+from ..db.menu import by_category
+from ..db.models import Party, PartyDrink
 from .site import ESSENTIALS, SiteDep, field, one_line
 from .theme import DEFAULTS as THEME_DEFAULTS
 from .theme import valid as valid_color
@@ -42,13 +41,12 @@ def admin_party(request: Request, party_id: str, site: SiteDep):
         if party is None:
             return RedirectResponse("/admin/parties", status_code=303)
         listed = {pd.drink_id: pd for pd in party.drinks}
-        all_drinks = s.scalars(select(Drink).options(selectinload(Drink.items))
-                               .where(Drink.enabled)).all()
-        can = {d.id for d in makeable_drinks(s, dispenser_count=site.bot.dispenser_count)}
+        kept = site.kept()
+        can = {d.id for d in kept.menu}
         colors = {key: getattr(party, f"color_{key}") or default for key, default in THEME_DEFAULTS.items()}
         return site.page(request, "admin/party.html", p=party, listed=listed, can=can, colors=colors,
                          robots=ROBOTS, max_favorites=ESSENTIALS,
-                         sections=by_category(list(all_drinks), every_section=False))
+                         sections=by_category(kept.enabled, every_section=False, sections=kept.sections))
 
 
 @router.post("/admin/party/{party_id}")

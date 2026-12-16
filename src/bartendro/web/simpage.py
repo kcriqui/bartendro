@@ -9,7 +9,6 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from ..db import generation
 from ..db.models import Dispenser
 from ..hw.driver import TICKS_PER_ML
 from .site import Site, SiteDep, guest_event, static_version, until_closed
@@ -31,7 +30,7 @@ class SimView:
     def __init__(self, site: Site):
         self.site = site
         self._bottles: dict[int, tuple] = {}  # pump number -> (bottle name, ticks/ml), from the database
-        self._bottles_generation = None       # the db.generation() they were read at
+        self._bottles_version = None          # the database's version (db.Changes) they were read at
         self._pour_ml: dict[int, float] = {}  # the pour stage in progress: pump number -> ml
         self._ticks_before: dict[int, float] = {}  # each pump's tick count when that stage started
 
@@ -50,11 +49,12 @@ class SimView:
     def state(self) -> dict:
         """Every simulated dispenser, in pump order, plus what's loaded in it."""
         site = self.site
-        if self._bottles_generation != generation():
+        version = site.bot.changes.version()  # asked before reading: a change meanwhile is seen next time
+        if self._bottles_version != version:
             with site.sessions() as s:
                 self._bottles = {d.number: (d.ingredient.name if d.ingredient else "", d.ticks_per_ml)
                                  for d in s.scalars(select(Dispenser))}
-            self._bottles_generation = generation()
+            self._bottles_version = version
         pumps = []
         for i, d in enumerate(site.bot.driver.dispensers):
             number = i + 1
