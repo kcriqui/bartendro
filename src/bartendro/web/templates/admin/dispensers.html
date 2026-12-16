@@ -46,8 +46,8 @@
 
 <h3 id="on-hand">On hand (added by hand)</h3>
 <form method="post" action="/admin/on-hand">
-  <p class="hint">Tick what the guest can add by hand: ice, bitters, mint, limes, half and half...
-    Drinks that need something not ticked (and not on a pump) stay off the menu.</p>
+  <p class="hint">Switch on what the guest can add by hand: ice, bitters, mint, limes, half and half...
+    Drinks that need something that's off (and not on a pump) stay off the menu.</p>
   <div class="checks">
   {% for i in by_hand %}
     <input type="hidden" name="listed" value="{{ i.id }}">

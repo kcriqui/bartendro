@@ -12,7 +12,7 @@ from bartendro.bot import Bot, State
 from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
 from bartendro.db.menu import _best_bottles
-from bartendro.db.models import Dispenser, Drink, Ingredient, Party
+from bartendro.db.models import Dispenser, Drink, Ingredient, Party, RecipeItem
 from bartendro.hw.driver import TICKS_PER_ML, Driver
 from bartendro.hw.simulator import SimBus, SimDispenser
 from bartendro.web import create_app
@@ -683,3 +683,42 @@ def test_ticks_per_ml_must_be_something_a_pump_can_have(env):
     assert client.post("/api/shot/3").status_code == 202
     wait_idle(b)
     assert b.state is State.READY and bus.ports[2].poured_ticks == int(30 * TICKS_PER_ML)  # not 3000
+
+
+def test_home_screen_shows_six_favorites_with_descriptions_in_the_buttons(env):
+    client, _b, _, sessions = env
+    with sessions() as s:
+        for n in range(8):
+            s.add(Drink(name=f"Fave {n}", description=f"About {n}", popular=True, enabled=True,
+                        items=[RecipeItem(ingredient_id=1, parts=1)]))
+        s.commit()
+    home = client.get("/").text
+    cards = home.split("Our Favorites")[1].split("Cocktail Categories")[0].split('class="drink-item"')[1:]
+    assert len(cards) == 6
+    card = next(c for c in cards if "Fave" in c).split("</a>")[0]  # all inside the one link
+    assert "About" in card and "Vodka" in card
+
+
+def test_glass_size_is_in_the_drink_editor_only_if_the_drink_has_its_own(env):
+    client, _b, _, sessions = env
+    assert 'name="size_ml"' not in client.get("/admin/drink/new").text
+    with sessions() as s:
+        d = Drink(name="Tiny", size_ml=45, items=[RecipeItem(ingredient_id=1, parts=1)])
+        s.add(d)
+        s.commit()
+        own = d.id
+    assert 'name="size_ml"' in client.get(f"/admin/drink/{own}").text
+    # saved as the editor shows it, the drink keeps its size; emptied, it gets the bot's
+    for sent, kept in (("45", 45), ("", None)):
+        client.post(f"/admin/drink/{own}", data={"name": "Tiny", "size_ml": sent, **rows(("Vodka", "1", "parts"))})
+        with sessions() as s:
+            assert s.get(Drink, own).size_ml == kept
+    assert 'name="size_ml"' not in client.get(f"/admin/drink/{own}").text
+
+
+def test_duplicate_is_in_the_drink_editor_not_on_the_list(env):
+    client, _b, _, sessions = env
+    with sessions() as s:
+        d = s.scalar(select(Drink)).id
+    assert "/duplicate" not in client.get("/admin/drinks").text
+    assert f"/admin/drink/{d}/duplicate" in client.get(f"/admin/drink/{d}").text

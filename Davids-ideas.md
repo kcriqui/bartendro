@@ -2,7 +2,8 @@
 ## General   
 - [x] Properly capitalize all headings
   Done (2026-12-15): guest headings capitalized (Our Favorites, Cocktail Categories, Ingredients, Size, Strength, Sweet / Tart).
-- [ ] Design for portrait orientation   
+- [x] Design for portrait orientation   
+  Done (2026-12-16): on a tablet held upright (checked at 800 x 1280) the home screen uses most of the height, with bigger buttons. The other pages already fit the width.
 - [x] When pouring drinks, pumps should be pulsed to maximize mixing
   Done (2026-10-31, 69b1426; 2026-12-12, b110a16): Admin > Options > pour mixing. The default, "matched", runs every pump at once, each slowed to finish with the longest pour, so the mix is even from top to bottom; "pulsed" pours the shorter ingredients in bursts spread over the longest one.
 ###   
@@ -14,10 +15,12 @@
   Done (2026-12-15).
 - [x] Center justify headings
   Done (2026-12-15): the home screen's headings and a party's welcome line are centered.
-- [ ] Have six top drinks and six categories   
+- [x] Have six top drinks and six categories   
+  Done (2026-12-16): six favorites, and the category buttons in rows of three in portrait. How many categories there are follows the bottles loaded.
 - [x] A place to control basic customization of this screen might be good
-  Done: Admin > Parties. A party sets this screen's title, welcome text, colours, logo or LED sign, robot picture, and its own drink list with featured drinks in place of the essentials.
-- [ ] Put the description inside the buttons?   
+  Done: Admin > Parties. A party sets this screen's title, welcome text, colours, logo or LED sign, robot picture, and its own drink list with featured drinks in place of Our Favorites.
+- [x] Put the description inside the buttons?   
+  Done (2026-12-16): the whole card is the button, with the name, ingredients and description in it. Phones show just the names of the favorites.
   
 ## Pour Screen  
 - [x] The taster button is missing
@@ -31,18 +34,22 @@
 - [x] Add a pop-up box that says “place cup under spout” with a big OK button. Clicking OK clears the pop-up.
   Done (2026-12-15): before every drink, taster and shot. OK pours; Cancel closes it. Drinks with something to do first (ice, muddled mint) list it in the same pop-up.
 - [ ] Add a toggle to the menu definition section to enable or disable glass and instructions  
+  Open. To ask: one switch for the whole bot, or per party or drink?
   
 ## Shot Screen  
-- [ ] Use the same layout as on cocktails screen, i.e. multiple columns with the descriptions below the buttons or inside the buttons.   
+- [x] Use the same layout as on cocktails screen, i.e. multiple columns with the descriptions below the buttons or inside the buttons.   
+  Done (2026-12-16): the same cards as the cocktails, in green, with the description inside.
   
 ## Admin  
 ### General  
 - [x] Duplicate the save and other buttons at the top of each screen
   Done differently (2026-12-15): on the drink and ingredient editors, Save / Back / Duplicate / Delete float at the bottom of the screen while the form scrolls, so they're always in reach.
-- [ ] Change tick boxes to on/off buttons  
+- [x] Change tick boxes to on/off buttons  
+  Done (2026-12-16): every tick box in Admin is an on/off switch (except "remove the logo").
   
 ### Dispensers  
 - [ ] Change “on hand” to “Refinements”  
+  Open. To ask: is "Refinements" the list of things added by hand (ice, bitters, mint, limes)?
 - [x] Add dropdown for ingredient selection
   Done: each pump's bottle box suggests ingredients as you type (a dropdown list), and saves as soon as it changes.
 - [x] Why “tics/ml”? Not needed
@@ -58,28 +65,37 @@
   
 ### Drinks  
 - [ ] Change to “Recipes”?  
+  Open: the tab is still "Drinks"; the editor already says "Edit recipe".
 - [x] Add update button at top
-  Done differently: the Menu and Essential tick boxes on this page save as soon as they're clicked, so there's nothing to update.
+  Done differently: the Menu and Favorite switches on this page save as soon as they're clicked, so there's nothing to update.
 - [x] Add sort feature for all columns
   Done (2026-12-15): click a heading to sort, again to reverse.
 - [x] Add show only drinks that can be made button
   Done (2026-12-15): a "Can make now" button next to the filter box.
 - [x] Change “Now” to “Status”
   Done (2026-12-15).
-- [ ] Change “Menu” to On/Off toggle button  
-- [ ] Delete duplicate button, redundant  
+- [x] Change “Menu” to On/Off toggle button  
+  Done (2026-12-16), and "Favorite" too.
+- [x] Delete duplicate button, redundant  
+  Done (2026-12-16): Duplicate is only in the drink editor now.
   
 ### Recipe Creation   
 - [x] Add a “Modify Recipe” header
   Done (2026-12-15): "Edit recipe" ("New recipe" for a new drink).
 - [ ] Eliminate unit column  
+  Open. To decide: new recipes are in parts, but by-hand lines need a unit (2 dashes, 1 wedge).
 - [x] Change amount to parts  
+  Done (2026-12-13): amounts are parts (ratios) by default; ml, cl and oz are still possible.
 - [x] Eliminate by hand column, or make it automatic as it’s defined in ingredients
   Done: whether a line is pumped or added by hand is now worked out when the drink is poured (on a pump: pumped; never-on-a-pump ingredients, or not on a pump but on hand: by hand). The column now only says when a by-hand line goes in: before or after the pour.
     - [ ] This should be great out and unchangeable if the ingredient is not meant to be added by hand  
-- [ ] Eliminate glass size  
+      Open. To decide: "before" also works on a pumped line (it is poured first, like an absinthe rinse), so greying it out would remove that.
+- [x] Eliminate glass size  
+  Done (2026-12-16): hidden. It only shows on a drink that already has its own size.
 - [ ] Define menu selection. Why?  
+  Open. "Menu section" puts a drink in a category by hand; left empty, the main spirit decides.
 - [ ] The two menu tick boxes are redundant with previous. Eliminate   
+  Open: On the menu and In "Our Favorites" are both here and on the Drinks list.
 - [x] Duplicate saved, cancel, duplicate, and delete buttons to top of window
   Done differently (2026-12-15): they float at the bottom of the screen while the form scrolls.
 - [x] Change cancel button to back
@@ -89,6 +105,7 @@
 - [x] Change kind to Type
   Done (2026-12-15).
 - [ ] Ingredient Types are:  
+  Open: now an "Alcoholic" tick box, a type (sweet, tart or other) and a "Never on a pump" tick box, which covers garnishes.
     - [ ] Alcohol  
     - [ ] Mixer  
     - [ ] Sweet  
@@ -108,3 +125,4 @@
 - [x] Change the cancel button to a back button
   Done (2026-12-15).
 - [ ] Remove on hand checkbox. This functionality should be added to the custom menu set up screens  
+  Open: it is here and in the "On hand" list under Dispensers. Party pages don't have it.

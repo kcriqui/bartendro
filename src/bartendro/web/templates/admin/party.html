@@ -29,13 +29,13 @@
 
   <h3>Logo</h3>
   {% if p.logo %}<p><img src="/uploads/{{ p.logo }}" alt="" style="max-height:60px"><br>
-    <label class="check"><input type="checkbox" name="remove_logo"> Remove it (back to the Bartendro logo)</label></p>{% endif %}
+    <label class="check"><input type="checkbox" class="tick" name="remove_logo"> Remove it (back to the Bartendro logo)</label></p>{% endif %}
   {% if allow_uploads %}<input type="file" name="logo" accept="image/*">
   {% else %}<p class="hint">Logo uploads are switched off on this bot.</p>{% endif %}
 
   <h3>Drinks</h3>
-  <p class="hint">Tick drinks to give this party its own menu (leave all unticked for every drink).
-    &#9733; = in "Our Favorites" (up to 4, in "order" order). Drinks that can't be made with the
+  <p class="hint">Switch drinks on to give this party its own menu (leave all off for every drink).
+    &#9733; = in "Our Favorites" (up to {{ max_favorites }}, in "order" order). Drinks that can't be made with the
     bottles on the pumps are hidden from guests until they can.</p>
   {% for section, drinks in sections.items() %}
   <h4>{{ section }}</h4>

@@ -5,12 +5,16 @@
 <h1>Shots</h1>
 <p>Each shot is {{ amount(shot_size) }}.</p>
 {% if not dispensers %}<p class="empty">No bottles are loaded.</p>{% endif %}
-{% for d in dispensers %}
-<div class="shot-row">
-  <button class="btn go" data-cup-post="/api/shot/{{ d.number }}"
-          {% if opts.use_liquid_level_sensors and d.level.value == "out" %}disabled{% endif %}>{{ d.ingredient.name | guest }}</button>
-  <div>{{ d.ingredient.description }}{% if opts.use_liquid_level_sensors and d.level.value != "unknown" %}
-    <span class="muted">{{ d.level.value }}</span>{% endif %}</div>
+<div class="drinks">
+  {% for d in dispensers %}
+  <button class="drink-item shot" data-cup-post="/api/shot/{{ d.number }}"
+          {% if opts.use_liquid_level_sensors and d.level.value == "out" %}disabled{% endif %}>
+    <span class="name">{{ d.ingredient.name | guest }}</span>
+    <span class="about">
+      {% if d.ingredient.description %}<span class="desc">{{ d.ingredient.description }}</span>{% endif %}
+      {% if opts.use_liquid_level_sensors and d.level.value != "unknown" %}<span class="level-{{ d.level.value }}">{{ d.level.value }}</span>{% endif %}
+    </span>
+  </button>
+  {% endfor %}
 </div>
-{% endfor %}
 {% endblock %}

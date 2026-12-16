@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 ML_PER_OZ = 29.57  # the old UI used 30
 PREVIEW_COOKIE = "preview_party"
-ESSENTIALS = 4     # drinks in "the essentials": two rows of two
+ESSENTIALS = 6     # drinks in "Our Favorites": 3 rows of 2 in portrait, 2 rows of 3 in landscape
 MENU_CACHE_SECONDS = 60  # also catch changes made by another process (bartendro-db)
 PAGE_FILES = ("style.css", "app.js", "led-font.js")  # what every page loads from static/
 
@@ -228,7 +228,7 @@ class Site:
         return list(cache["drinks"])
 
     def guest_drinks(self, s: Session, request: Request) -> tuple[list[Drink], list[Drink]]:
-        """(drinks guests can order now, the featured ones for "the essentials"). With a party
+        """(drinks guests can order now, the featured ones for "Our Favorites"). With a party
         drink list: only those, featured = the party's picks in its order."""
         drinks = self.makeable_now(s)
         party = self.current_party(request, s)

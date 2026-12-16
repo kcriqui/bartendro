@@ -13,7 +13,7 @@ from starlette.datastructures import UploadFile
 
 from ..db.menu import by_category, makeable_drinks
 from ..db.models import Drink, Party, PartyDrink
-from .site import SiteDep, field, one_line
+from .site import ESSENTIALS, SiteDep, field, one_line
 from .theme import DEFAULTS as THEME_DEFAULTS
 from .theme import valid as valid_color
 
@@ -47,7 +47,8 @@ def admin_party(request: Request, party_id: str, site: SiteDep):
         can = {d.id for d in makeable_drinks(s, dispenser_count=site.bot.dispenser_count)}
         colors = {key: getattr(party, f"color_{key}") or default for key, default in THEME_DEFAULTS.items()}
         return site.page(request, "admin/party.html", p=party, listed=listed, can=can, colors=colors,
-                         robots=ROBOTS, sections=by_category(list(all_drinks), every_section=False))
+                         robots=ROBOTS, max_favorites=ESSENTIALS,
+                         sections=by_category(list(all_drinks), every_section=False))
 
 
 @router.post("/admin/party/{party_id}")

@@ -48,8 +48,9 @@
          placeholder="Pour into a shaker."></label>
   <label>After pouring <textarea name="finish" rows="2"
          placeholder="Shake with ice and strain into a chilled glass.">{{ drink.finish or '' }}</textarea></label>
-  <label>Glass size (ml) <input name="size_ml" class="short" inputmode="numeric" value="{{ drink.size_ml or '' }}"
-         placeholder="{{ opts.drink_size }}"></label>
+  {% if drink.size_ml %}{# only a drink that has its own size shows it; the rest use the bot's drink size #}
+  <label>Glass size (ml) - leave empty for the bot's drink size <input name="size_ml" class="short"
+         inputmode="numeric" value="{{ drink.size_ml }}" placeholder="{{ opts.drink_size }}"></label>{% endif %}
   <label>Menu section <input name="category" list="category-list" value="{{ drink.category or '' }}"
          placeholder="automatic (by the main spirit)"></label>
   <datalist id="category-list">{% for c in categories %}<option value="{{ c }}">{% endfor %}</datalist>

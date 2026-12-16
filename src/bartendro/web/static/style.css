@@ -79,17 +79,34 @@ th.sortable::after { content: " \2195"; color: #bbb; font-size: .8em; }
 th.sortable[data-dir="asc"]::after { content: " \25B2"; color: var(--heading); }
 th.sortable[data-dir="desc"]::after { content: " \25BC"; color: var(--heading); }
 
-/* menu: two columns of drinks like the original drink_table */
-.drinks { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 18px; }
-.drink-item .btn { width: 100%; justify-content: flex-start; padding-left: 16px; min-height: 46px;
-                   font-size: 15pt; text-align: left; margin-bottom: 6px; }
-.drink-item .ingredients { font-weight: bold; }
-.drink-item .desc { color: var(--text); }
+/* Drinks and shots to pick from: the whole card is the button, its name on a coloured strip
+   (orange: opens the drink; green: pours) and the rest on the panel's colour, which small print
+   needs to be readable. */
+.drinks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.drink-item { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: stretch;
+              justify-content: flex-start; width: 100%; min-height: 96px; padding: 0; overflow: hidden; cursor: pointer;
+              border: 2px solid var(--edge); border-radius: 8px; background: none; color: var(--text);
+              font: inherit; text-align: left; text-decoration: none; }
+/* not quite solid: the party robot behind the menu still shows through */
+.drink-item::before { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: 0;
+                      background: var(--panel); opacity: .85; }
+.drink-item:active { filter: brightness(.92); }
+.drink-item:disabled { opacity: .5; cursor: default; }
+.drink-item .name { display: block; padding: 9px 14px; font-size: 15pt; color: #fff; text-shadow: 0 -1px 0 rgba(0,0,0,.25);
+                    background: linear-gradient(var(--btn-1), var(--btn-2)); }
+.drink-item.shot .name { background: linear-gradient(var(--go-1), var(--go-2)); }
+.drink-item .about { display: block; padding: 7px 14px 9px; }
+.drink-item .ingredients { display: block; }
+/* three lines at most; the drink's page has all of it */
+.drink-item .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 @media (max-width: 480px) {
   .drinks { grid-template-columns: 1fr; gap: 10px; }
   .drinks.essentials { grid-template-columns: 1fr 1fr; }
-  .drinks.essentials .ingredients, .drinks.essentials .desc { display: none; }
-  .drink-item .btn { font-size: 13pt; }
+  .drinks.essentials .about { display: none; }
+  .drinks.essentials .drink-item { min-height: 0; }
+  .drinks.essentials .name { flex: 1; }
+  .drink-item { min-height: 0; }
+  .drink-item .name { font-size: 13pt; }
 }
 .sections { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
 .sections .btn { min-height: 60px; font-size: 14pt; justify-content: space-between; }
@@ -163,11 +180,6 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30;
          background: var(--bad); color: #fff; padding: 12px 18px; border-radius: 8px; max-width: 90vw; }
 
-/* shots: big green buttons */
-.shot-row { display: grid; grid-template-columns: minmax(150px, 1fr) 2fr; gap: 12px; align-items: center; margin-bottom: 10px; }
-.shot-row .btn { min-height: 52px; font-size: 16pt; border-radius: 10px; }
-@media (max-width: 480px) { .shot-row { grid-template-columns: 1fr; } }
-
 /* admin */
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; border-bottom: 2px solid var(--frame); }
 .tabs a { padding: 8px 12px; border-radius: 6px 6px 0 0; color: var(--heading); text-decoration: none; }
@@ -184,6 +196,15 @@ h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
 select, input, textarea { font: inherit; color: var(--text); background: #fff; border: 1px solid #ccc;
                           border-radius: 4px; padding: 6px 8px; max-width: 100%; }
 input.short { width: 6em; }
+/* tick boxes are drawn as on / off switches (class "tick": a plain tick box) */
+input[type=checkbox]:not(.tick) { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 48px; height: 28px;
+  margin: 0; padding: 0; border: 1px solid #b5b5b5; border-radius: 14px; background: #ccc; cursor: pointer;
+  vertical-align: middle; transition: background .15s; }
+input[type=checkbox]:not(.tick)::before { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .15s; }
+input[type=checkbox]:not(.tick):checked { background: var(--go-2); border-color: var(--go-2); }
+input[type=checkbox]:not(.tick):checked::before { transform: translateX(20px); }
+input[type=checkbox]:not(.tick):focus { outline: 2px solid var(--edge); outline-offset: 2px; }
 .form { display: grid; gap: 12px; max-width: 680px; }
 .form label { display: grid; gap: 4px; color: var(--muted); }
 .form label.check { display: flex; gap: 10px; align-items: center; color: var(--text); }
@@ -206,9 +227,18 @@ input.short { width: 6em; }
 /* 10" touchscreen and other big screens */
 @media (min-width: 900px) {
   body { font-size: 16px; }
-  .drink-item .btn { min-height: 54px; }
+  .drinks { grid-template-columns: 1fr 1fr 1fr; }
   .sections { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
   .sections .btn { min-height: 72px; }
+}
+/* a tablet held upright: the home screen fills the height with bigger buttons */
+@media (orientation: portrait) and (min-width: 600px) {
+  .menu-body .drink-item { min-height: 168px; }
+  .menu-body .drink-item .name { font-size: 18pt; padding: 13px 14px; }
+  .menu-body .drink-item .about { font-size: 1.1em; }
+  .menu-body .drinks { grid-template-columns: 1fr 1fr; }
+  .menu-body .sections { grid-template-columns: 1fr 1fr 1fr; }
+  .menu-body .sections .btn { min-height: 100px; font-size: 16pt; }
 }
 .demo-banner { background: #fcf8e3; color: #8a6d3b; text-align: center; padding: 6px 12px; font-size: .85em;
                border-bottom: 1px solid #fbeed5; }

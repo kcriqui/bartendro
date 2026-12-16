@@ -286,7 +286,7 @@ const Bartendro = (() => {
       if (!td) return "";
       if (td.dataset.sort !== undefined) return td.dataset.sort.toLowerCase();
       const box = td.querySelector("input[type=checkbox]");
-      if (box) return box.checked ? 0 : 1;  // ticked first
+      if (box) return box.checked ? 0 : 1;  // switched on first
       const text = td.textContent.trim().toLowerCase();
       const num = parseFloat(text);
       return text !== "" && !Number.isNaN(num) && /^[\d.\-]/.test(text) ? num : text;
@@ -328,7 +328,8 @@ const Bartendro = (() => {
         unit: tr.querySelector("[name=unit]").value, step: tr.querySelector("[name=step]").value,
       })).filter((r) => r.ingredient.trim());
       if (!rows.length) { preview.textContent = ""; problems = []; return; }
-      const size = form.querySelector("[name=size_ml]").value;
+      const own = form.querySelector("[name=size_ml]");  // only on a drink with its own glass size
+      const size = own ? own.value : "";
       try {
         const data = await post("/api/drink-preview", { rows, size_ml: size ? +size : null });
         problems = data.errors;

@@ -215,7 +215,8 @@ expected to fail (strict: fixing one means removing its mark).
   on the bot's WiFi can use admin. Kiosk on localhost and phones at the same time.
 - **Look:** the original Bartendro theme by default (colours from `ui/content/static/css/bartendro.css`,
   logo and robot images).
-- **Menu:** "Our Favorites" (2 rows of 2) + a button per category (`/menu/<section>`) + All drinks.
+- **Menu:** "Our Favorites" (six: 3 rows of 2 in portrait, 2 rows of 3 in landscape; each card is one button,
+  `_drinks.html`, also used by the category pages; shots look the same in green) + a button per category (`/menu/<section>`) + All drinks.
   A drink with several spirits is in each spirit's section (Long Island: Vodka, Tequila, Rum, Gin);
   spirits are recognised by name (`menu.SPIRIT_WORDS`), not ABV - old dbs have wrong ABVs.
 - **Guest names:** guests see "Tommy's Margarita" for "Margarita, Tommy's" (`menu.display_name`, the

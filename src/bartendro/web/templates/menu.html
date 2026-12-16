@@ -3,17 +3,7 @@
 {% set topper = party and (party.logo or party.marquee) %}
 {% block backdrop %}{% if sections and not topper %}{% include "_robot_bg.html" %}{% endif %}{% endblock %}
 {% block content %}
-{% macro drink_list(drinks, cls="") %}
-<div class="drinks {{ cls }}">
-  {% for d in drinks %}
-  <div class="drink-item">
-    <a class="btn" href="/drink/{{ d.id }}">{{ d.name | guest }}</a>
-    <div class="ingredients">{{ d.items | rejectattr("parts", "none") | map(attribute="ingredient.name") | map("guest") | join(", ") }}</div>
-    {% if d.description %}<div class="desc">{{ d.description }}</div>{% endif %}
-  </div>
-  {% endfor %}
-</div>
-{% endmacro %}
+{% from "_drinks.html" import drink_cards %}
 
 {% if not sections %}
   <div class="sick">
@@ -31,7 +21,7 @@
   {% if topper %}{% include "_robot_bg.html" %}{% endif %}
   {% if essentials %}
     <h1>Our Favorites</h1>
-    {{ drink_list(essentials, "essentials") }}
+    {{ drink_cards(essentials, "essentials") }}
   {% endif %}
   <h1>Cocktail Categories</h1>
   <div class="sections">

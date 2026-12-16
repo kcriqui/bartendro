@@ -5,13 +5,6 @@
 <a class="btn small back" href="/">&larr; Menu</a>
 <h1>{{ title }}</h1>
 {% if not drinks %}<p class="empty">Nothing from this section can be made right now.</p>{% endif %}
-<div class="drinks">
-  {% for d in drinks %}
-  <div class="drink-item">
-    <a class="btn" href="/drink/{{ d.id }}">{{ d.name | guest }}</a>
-    <div class="ingredients">{{ d.items | rejectattr("parts", "none") | map(attribute="ingredient.name") | map("guest") | join(", ") }}</div>
-    {% if d.description %}<div class="desc">{{ d.description }}</div>{% endif %}
-  </div>
-  {% endfor %}
-</div>
+{% from "_drinks.html" import drink_cards %}
+{{ drink_cards(drinks) }}
 {% endblock %}
