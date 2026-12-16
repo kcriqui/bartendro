@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from sqlalchemy import func, select
 
 from . import __version__
 from . import config as config_mod
-from .db import current_revision, make_engine, open_db, options, recipes, upgrade
+from .db import copy_database, current_revision, make_engine, open_db, options, recipes, upgrade
 from .db.importer import ImportError_, import_legacy
 from .db.menu import makeable_drinks, one_bottle_away, suggest_bottles
 from .db.models import Dispenser, Drink, Ingredient, PourLog
@@ -40,6 +41,17 @@ def cmd_upgrade(args) -> int:
     after = current_revision(engine)
     print(f"{path}: schema {before or 'none'} -> {after}" if before != after
           else f"{path}: schema up to date ({after})")
+    return 0
+
+
+def cmd_backup(args) -> int:
+    path = _db_path(args)
+    try:
+        copy_database(path, args.dest)
+    except (OSError, sqlite3.Error) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    print(f"{path} -> {args.dest}")
     return 0
 
 
@@ -153,6 +165,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("upgrade", help="create the database or migrate it to the current schema") \
         .set_defaults(fn=cmd_upgrade)
+
+    s = sub.add_parser("backup", help="copy the database to a file, safely while the bot is running "
+                                      "(a plain copy of the file can miss the last changes)")
+    s.add_argument("dest")
+    s.set_defaults(fn=cmd_backup)
 
     s = sub.add_parser("import", help="copy an old (Python 2) bartendro.db into the database")
     s.add_argument("old_db")

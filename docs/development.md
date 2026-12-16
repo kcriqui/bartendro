@@ -9,7 +9,9 @@ use relative paths into it).
 
 ## Tests and code quality
 
-- `pytest` (no hardware needed). `bartendro-hw --sim N ...` for the hardware CLI.
+- `pytest` (no hardware needed; about 2 minutes). `bartendro-hw --sim N ...` for the hardware CLI.
+  `tests/test_app_js.py` needs Node on the PATH (skipped without it); `tests/test_shutdown.py`
+  starts the real server on a free local port.
 - **Before committing, run pytest and stop if anything fails.** A `| tail` pipe hides the exit code -
   that once let a failing commit through.
 - Lint: `py -m ruff check src tests scripts` (config in pyproject; must stay clean). `ruff format`

@@ -49,7 +49,9 @@ for d in /sys/class/net/*; do
     fi
 done
 [ -n "$DEVICE" ] || { echo "no built-in Wi-Fi (brcmfmac) found" >&2; exit 1; }
-MAC=$(cat "/sys/class/net/$DEVICE/address" | tr a-f A-F)
+# Its permanent address: ".../address" is the one in use, and NetworkManager gives an idle Wi-Fi
+# device a random one while it scans. A profile tied to that would never start.
+MAC=$(tr a-f A-F < "/sys/class/net/$DEVICE/phy80211/macaddress")
 
 # The other ways in: USB Wi-Fi adapters, and Ethernet ports with a cable in (link up). Virtual
 # devices (no "device" link: docker, bridges) don't count.

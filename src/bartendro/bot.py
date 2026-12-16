@@ -30,7 +30,7 @@ from .db import options
 from .db.menu import HAND, PUMP, makeable_drinks, pumped_and_on_hand, resolve_line, scale_recipe
 from .db.models import Dispenser, Drink, Ingredient, Level, PourLog, utcnow
 from .hw import protocol as p
-from .hw.driver import MAX_DISPENSE_ML, DriverError, OverCurrentError
+from .hw.driver import MAX_DISPENSE_ML, MAX_TICKS_PER_ML, MIN_TICKS_PER_ML, DriverError, OverCurrentError
 
 log = logging.getLogger(__name__)
 
@@ -45,9 +45,16 @@ CLEAN_LEFT = [4, 5, 6, 7, 8, 9, 10]          # dispenser indexes on a 15-pump bo
 CLEAN_RIGHT = [0, 1, 2, 3, 11, 12, 13, 14]
 LED_DONE_SECONDS = 5  # the "drink done" LED pattern shows this long, then back to idle
 MIN_DRINK_ML = 10
+MAX_SIZE_FACTOR = 2  # the largest drink: this many times its normal size (the drink page's "+")
 CONTINUE_TIMEOUT = 300  # s to wait for the guest between two pour stages
 LOCK_WAIT = 0.25  # s an action waits for the lock before reporting busy
 RUN_PUMP_MAX_MS = 60_000  # longest manual pump run (priming a long line)
+START_WAIT = 20     # s at start-up for pumps still on a count (the copy before us was killed mid-pour)
+SHUTDOWN_WAIT = 20  # s the service waits for a pour to end when it is stopped (systemd allows 30)
+
+
+def valid_ticks_per_ml(per_ml: float) -> bool:
+    return MIN_TICKS_PER_ML <= per_ml <= MAX_TICKS_PER_ML
 
 
 class State(str, enum.Enum):
@@ -113,9 +120,13 @@ class Plan:
 
 
 class Bot:
-    def __init__(self, driver, sessions: sessionmaker[Session]):
+    def __init__(self, driver, sessions: sessionmaker[Session], expected_dispensers: int | None = None):
         self.driver = driver
         self.sessions = sessions
+        # How many dispensers this bot has ([hardware] dispensers in its config). Pumps are
+        # numbered in the order they are found, so one that isn't found shifts every pump after
+        # it to the next bottle: with a number to check against, the bot refuses to pour instead.
+        self.expected_dispensers = expected_dispensers
         self.state = State.STARTING
         self.message = ""
         self.current: Plan | None = None  # what's being poured
@@ -125,6 +136,7 @@ class Bot:
         self._go_on = threading.Event()   # the guest pressed Continue between two pour stages
         self._waiting = False
         self._cancelled = False
+        self._closing = False             # the service is stopping: nothing new starts
 
     # ------------------------------------------------------------ status / events
 
@@ -162,8 +174,8 @@ class Bot:
     # ----------------------------------------------------------------- actions
 
     def start(self) -> None:
-        """Check the levels and settle into a resting state (old EVENT_START)."""
-        self._run(self._check, background=False, allow_broken=True)
+        """Check the pumps and the levels and settle into a resting state (old EVENT_START)."""
+        self._run(self._start, background=False, allow_broken=True)
 
     def reset(self) -> None:
         """Clear CURRENT_SENSE / ERROR (old EVENT_RESET)."""
@@ -183,8 +195,9 @@ class Bot:
                 raise CantPourError(f"strength and tartness go from -{steps} to {steps}")
             default = drink.size_ml or int(options.get(s, "drink_size"))
             size = float(size_ml or default)
-            if not MIN_DRINK_ML <= size <= MAX_DISPENSE_ML:
-                raise CantPourError(f"drink size must be {MIN_DRINK_ML}-{MAX_DISPENSE_ML} ml")
+            largest = min(MAX_DISPENSE_ML, MAX_SIZE_FACTOR * default)
+            if not MIN_DRINK_ML <= size <= largest:
+                raise CantPourError(f"drink size must be {MIN_DRINK_ML}-{largest:g} ml")
             amounts = scale_recipe(drink, size, strength, tartness)
             plan = Plan(drink.id, drink.name, size, {}, instructions=drink.instructions,
                         finish=drink.finish)
@@ -306,7 +319,7 @@ class Bot:
         """Take the lock (or raise BusyError), then run fn here or in a worker thread. Errors
         while pumping become the CURRENT_SENSE / ERROR state instead of exceptions."""
         # Short wait: the LED timer holds the lock for a few ms; a real action holds it far longer.
-        if not self._lock.acquire(timeout=LOCK_WAIT):
+        if self._closing or not self._lock.acquire(timeout=LOCK_WAIT):
             raise BusyError("Bartendro is busy - try again in a moment")
         if not allow_broken and self.state in (State.ERROR, State.CURRENT_SENSE):
             self._lock.release()
@@ -377,8 +390,13 @@ class Bot:
 
     def _pump(self, plan: Plan, pumps: dict[int, float], fast: bool = False) -> None:
         with self.sessions() as s:
-            cal = {n - 1: d.ticks_per_ml for n in pumps
-                   if (d := s.get(Dispenser, n)) is not None and d.ticks_per_ml}
+            cal = {}
+            for n in pumps:
+                per_ml = d.ticks_per_ml if (d := s.get(Dispenser, n)) is not None else None
+                if per_ml and not valid_ticks_per_ml(per_ml):  # saved before the pages checked it
+                    log.warning("pump #%d: ignoring its calibration of %s ticks/ml", n, per_ml)
+                elif per_ml:
+                    cal[n - 1] = per_ml
             rates = {n - 1: json.loads(d.speeds) for n in pumps
                      if (d := s.get(Dispenser, n)) is not None and d.speeds}
             mixing = {"mixing": options.get(s, "pour_mixing"), "pulses": options.get(s, "pour_pulses"),
@@ -425,10 +443,13 @@ class Bot:
         self._led_timer.daemon = True
         self._led_timer.start()
         if not test:
-            with self.sessions() as s:
-                s.add(PourLog(drink_id=plan.drink_id, ingredient_id=shot_ingredient,
-                              size_ml=plan.pumped_ml))
-                s.commit()
+            try:
+                with self.sessions() as s:
+                    s.add(PourLog(drink_id=plan.drink_id, ingredient_id=shot_ingredient,
+                                  size_ml=plan.pumped_ml))
+                    s.commit()
+            except Exception:  # the drink is in the glass: missing from the stats, not an error state
+                log.exception("could not log the pour of %s", plan.name)
         self._emit({"type": "done", "name": plan.name,
                     "after": [h.as_list() for h in plan.after], "finish": plan.finish})
         self._check()
@@ -438,7 +459,80 @@ class Bot:
         # old /ws/reset (driver.reset() = close + open). A stalled dispenser ignores every motor
         # and LED command until it restarts, so sending led_idle alone (as we did) left it dead.
         self.driver.discover()
+        self._check_pumps()
         self._check()
+
+    def _start(self) -> None:
+        # On real hardware the dispensers aren't reset at start-up when they still answer (it
+        # saves the router's 17 s), so what a copy that was killed left behind is still there:
+        # a pump on a count (wait for it: stopping it would leave it stuck), or one running
+        # with no count at all (old-style cleaning), which nothing else would ever stop.
+        self._check_pumps(wait=START_WAIT)
+        for i in range(self.dispenser_count):
+            self.driver.stop(i)
+        self._check()
+
+    def shutdown(self, wait: float = SHUTDOWN_WAIT) -> bool:
+        """The service is stopping. Nothing new starts; a pour in progress gets `wait` s to end
+        (and be logged); then every motor is told to stop. False if it was still busy: those
+        pumps are left alone, since their counts end by themselves and stopping them part-way
+        would leave them stuck. The lock is kept, so call this once, last."""
+        self._closing = True
+        if self._waiting:  # between two pour stages: don't wait for the guest
+            self._cancelled = True
+            self._go_on.set()
+        if not self._lock.acquire(timeout=wait):
+            log.warning("stopping while still busy (%s): the pumps finish their counts on their own",
+                        self.message or self.state.value)
+            return False
+        self._cancel_led_timer()
+        for i in range(self.dispenser_count):
+            try:
+                self.driver.stop(i)
+            except Exception:
+                log.exception("could not stop pump #%d", i + 1)
+        self._safe_led_idle()
+        log.info("stopped: no pump is running")
+        return True
+
+    def _check_pumps(self, wait: float = 0) -> None:
+        """After a discovery or at start-up: are all the pumps there, and is none of them left
+        part-way through a pour? If not, ERROR (no pours) with what to do about it, rather than
+        drinks from the wrong bottles or in the wrong amounts. `wait`: s to give pumps that say
+        they are dispensing (only at start-up can they really be)."""
+        expected = self.expected_dispensers
+        if expected is not None and self.dispenser_count != expected:
+            log.warning("found %d dispensers, not %d: looking once more", self.dispenser_count, expected)
+            self.driver.discover()  # an id reply may have been lost
+            if self.dispenser_count != expected:
+                raise DriverError(self._wrong_count(expected))
+        stuck = self.driver.stuck() if hasattr(self.driver, "stuck") else []
+        if stuck and wait:
+            log.warning("pump %s is on a count at start-up: waiting up to %d s for it",
+                        ", ".join(f"#{i + 1}" for i in stuck), wait)
+            stuck = self.driver.wait_finished(stuck, time.monotonic() + wait)
+        if stuck:
+            # the dispenser firmware keeps an unfinished count through the router's reset
+            raise DriverError("pump " + ", ".join(f"#{i + 1}" for i in stuck) + " was stopped part-way "
+                              "through a pour and can't pour right again until Bartendro has been "
+                              "switched off and on")
+
+    def _wrong_count(self, expected: int) -> str:
+        found = self.dispenser_count
+        msg = f"found {found} of {expected} pumps"
+        if found < expected:
+            silent = sorted(set(range(getattr(self.driver, "ports", 0)))
+                            - {d.port for d in getattr(self.driver, "dispensers", [])})
+            if getattr(self.driver, "ports", None) == expected and silent:
+                # every router port has a pump on this bot: port n is pump #n+1
+                msg += ": no answer from pump " + ", ".join(f"#{port + 1}" for port in silent)
+            for dup, ports in getattr(self.driver, "id_conflicts", []):
+                msg += f"; the pumps on router ports {', '.join(map(str, ports))} have the same id ({dup})"
+            msg += ". Not pouring: the pumps after a missing one would pour from the wrong bottles. " \
+                   "Check the dispenser cables, then press Reset"
+        else:
+            msg += ". Not pouring: set [hardware] dispensers in the bot's config to the real number"
+        return msg
 
     def _safe_led_idle(self) -> None:
         try:

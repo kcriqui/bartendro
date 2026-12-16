@@ -8,12 +8,12 @@ from markupsafe import escape
 from sqlalchemy import event, select
 
 from bartendro import bot as bot_mod
-from bartendro.bot import Bot
+from bartendro.bot import Bot, State
 from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
 from bartendro.db.menu import _best_bottles
 from bartendro.db.models import Dispenser, Drink, Ingredient, Party
-from bartendro.hw.driver import Driver
+from bartendro.hw.driver import TICKS_PER_ML, Driver
 from bartendro.hw.simulator import SimBus, SimDispenser
 from bartendro.web import create_app
 
@@ -132,7 +132,7 @@ def test_shot_test_run_clean_reset(env):
     assert client.post("/api/shot/3").status_code == 202
     wait_idle(b)
     assert bus.ports[2].poured_ticks > 0
-    assert client.post("/api/dispenser/4/test", json={"ml": 5}).status_code == 202
+    assert client.post("/api/dispenser/4/test").status_code == 202
     wait_idle(b)
     assert client.post("/api/dispenser/5/run", json={"ms": 1, "reverse": True}).status_code == 202
     wait_idle(b)
@@ -611,3 +611,38 @@ def test_plan_is_remembered_until_drinks_change(env):
         s.commit()
     page = client.get("/admin/plan?pumps=2").text
     assert page != first and "Black Russian" in page and "1 drink(s)" in page
+
+
+def test_the_server_decides_how_much_is_poured(env):
+    # The pages never ask for more than this; a typo or a hand-made request mustn't either.
+    client, b, bus, sessions = env
+    d = black_russian(sessions)
+    r = client.post(f"/api/drink/{d}/make", json={"size_ml": 1000})
+    assert r.status_code == 400 and "10-300 ml" in r.json()["error"]  # twice its 150 ml at most
+    assert client.get(f"/api/drink/{d}/plan", params={"size_ml": 301}).status_code == 400
+    assert client.post(f"/api/drink/{d}/make", json={"size_ml": 300}).status_code == 202
+    wait_idle(b)
+    before = bus.ports[2].poured_ticks
+    assert client.post("/api/shot/3", json={"ml": 1000}).status_code == 202  # the amount is ignored
+    wait_idle(b)
+    assert bus.ports[2].poured_ticks - before == int(30 * TICKS_PER_ML)  # option shot_size
+    before = bus.ports[3].poured_ticks
+    assert client.post("/api/dispenser/4/test", json={"ml": 1000}).status_code == 202
+    wait_idle(b)
+    assert bus.ports[3].poured_ticks - before == int(10 * TICKS_PER_ML)  # option test_dispense_ml
+
+
+def test_ticks_per_ml_must_be_something_a_pump_can_have(env):
+    client, b, bus, sessions = env
+    for bad in (100, 0.5, -3):
+        r = client.post("/api/dispenser/3", json={"ingredient": "Baileys", "ticks_per_ml": bad})
+        assert r.status_code == 400 and "ticks/ml must be 1-10" in r.json()["error"]
+    assert client.post("/admin/dispensers", data={"cal3": "100"}).status_code == 400
+    assert client.post("/admin/dispensers", data={"cal3": "abc"}).status_code == 400
+    with sessions() as s:
+        assert s.get(Dispenser, 3).ticks_per_ml is None
+        s.get(Dispenser, 3).ticks_per_ml = 100  # saved before the pages checked it
+        s.commit()
+    assert client.post("/api/shot/3").status_code == 202
+    wait_idle(b)
+    assert b.state is State.READY and bus.ports[2].poured_ticks == int(30 * TICKS_PER_ML)  # not 3000

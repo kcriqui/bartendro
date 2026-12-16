@@ -11,13 +11,16 @@ from __future__ import annotations
 import argparse
 import logging
 import shutil
+import signal
+import sqlite3
 import sys
+import threading
 from pathlib import Path
 
 from .. import config as config_mod
 from .. import eventlog, journal
 from ..bot import Bot
-from ..db import open_db
+from ..db import copy_database, open_db
 from ..hw.connect import ConnectError, open_driver
 from ..hw.driver import DriverError
 from ..hw.power import Watcher as PowerWatcher
@@ -70,7 +73,11 @@ def main(argv=None) -> int:
         if not Path(args.start_from).is_file():
             print(f"error: {args.start_from} does not exist", file=sys.stderr)
             return 2
-        shutil.copyfile(args.start_from, db_path)
+        try:
+            copy_database(args.start_from, db_path)  # it may be a bot's database in use
+        except (OSError, sqlite3.Error) as e:
+            print(f"error: cannot copy {args.start_from}: {e}", file=sys.stderr)
+            return 2
         uploads = Path(args.start_from).resolve().parent / "uploads"
         if uploads.is_dir():
             shutil.copytree(uploads, Path(db_path).resolve().parent / "uploads", dirs_exist_ok=True)
@@ -86,12 +93,9 @@ def main(argv=None) -> int:
     try:
         with open_driver(device=hw.serial_device or None, i2c_bus=hw.i2c_bus, simulate=simulate,
                          status_led=hw.status_led, ports=hw.ports) as driver:
-            if simulate:
-                driver.sim.time_scale = 1.0
             log.info("found %d dispenser(s)%s", driver.count(), " (simulated)" if simulate else "")
-            if hw.dispensers is not None and driver.count() != hw.dispensers:
-                log.warning("config says %d dispensers but %d were found", hw.dispensers, driver.count())
-            bot = Bot(driver, sessions)
+            # a different number than the config's: bot.start() looks once more, then refuses to pour
+            bot = Bot(driver, sessions, expected_dispensers=hw.dispensers)
             bot.start()
             power = None
             if not simulate:
@@ -105,8 +109,18 @@ def main(argv=None) -> int:
                              access_log=Path(args.access_log) if args.access_log else None,
                              sim_controls=not args.sim_view_only, event_log=event_log, power=power,
                              system_log=not simulate and journal.available())
-            uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips="*",
-                        log_level="debug" if args.verbose else "info")
+            # When a signal stops uvicorn it shuts down, then sends itself the same signal again.
+            # Left at its default, SIGTERM would end us right there, before the pumps are looked
+            # after and the hardware is closed.
+            if threading.current_thread() is threading.main_thread():
+                signal.signal(signal.SIGTERM, lambda *_: None)
+            try:
+                uvicorn.run(app, host=args.host, port=args.port, proxy_headers=True, forwarded_allow_ips="*",
+                            log_level="debug" if args.verbose else "info", timeout_graceful_shutdown=5)
+            except KeyboardInterrupt:
+                pass  # Ctrl-C
+            finally:
+                bot.shutdown()  # waits for a pour in progress; systemd gives the service 30 s
     except (ConnectError, RouterError, DriverError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

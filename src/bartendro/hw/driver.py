@@ -23,6 +23,8 @@ DISPENSER_DEFAULT_VERSION = 2  # v2 firmware does not answer GET_VERSION
 
 # From ui/bartendro/mixer.py
 TICKS_PER_ML = 2.78
+# A calibration outside this is a typo, not a pump: 100 ticks/ml turned a 30 ml shot into a litre.
+MIN_TICKS_PER_ML, MAX_TICKS_PER_ML = 1.0, 10.0
 FULL_SPEED = 255
 HALF_SPEED = 166
 SLOW_DISPENSE_THRESHOLD = 20  # ml: smaller amounts are poured at half speed
@@ -55,6 +57,10 @@ KICK_MIN_TICKS = 30  # a burst must outlast the kick by far: a speed change afte
 #                      Shorter slow bursts run at full speed instead (< 1.5 s; unkicked they may not start)
 
 STATUS_SILENCE_WARN = 2.0  # s of failed status checks on one pump before the pour loop says so
+# A start or speed command's ACK takes ~15 ms. Waiting the full timeout for a lost one meant
+# asking "did it arrive?" 2 s later, after a short burst had come and gone (see _send_start).
+START_ACK_TIMEOUT = 0.1
+FASTEST_TICKS_PER_SECOND = 40  # no pump turns faster (26-29 measured dry): n ticks last at least n / this
 RETRIES = 3  # tries per command: ~4% of exchanges with a reply fail on the 15-port router
 RESUME_PING_TIMEOUT = 0.2  # s: an ACK takes a few ms; a dispenser in id mode never sends one
 DISCOVERY_RETRIES = 5  # the old code retried forever on garbled id replies
@@ -151,7 +157,7 @@ class Driver:
                     self.dispensers.append(d)
                     self._log_startup(f"port {port}: found dispenser id {d.id:02X} -> #{d.index + 1}")
                     break
-                elif len(data) > 1:
+                elif data:  # even one byte: something is there (a lost id reply mustn't drop a pump)
                     self._log_startup(f"port {port}: {hexs} -- short reply, retrying")
                     time.sleep(0.5)
                 else:
@@ -256,8 +262,11 @@ class Driver:
 
     def set_motor_speed(self, i: int, speed: int) -> bool:
         """Change a running pump's speed. A tick dispense keeps its target; but a stopped pump
-        would start and run on with no target, so only call this on a pump that's dispensing."""
-        return self._send(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, speed, 1))
+        would start and run on with no target (and say it isn't dispensing), so only call this
+        on a pump that's dispensing. Sent once, with a short wait for the ACK: a retry seconds
+        later could arrive after the burst has ended. False if no ACK came (it may have arrived)."""
+        return self._exchange(i, p.body8(self._id(i), p.SET_MOTOR_SPEED, speed, 1), reply=False, tries=1,
+                              quiet=True, ack_timeout=START_ACK_TIMEOUT) is not None
 
     def set_motor_direction(self, i: int, direction: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.SET_MOTOR_DIRECTION, direction))
@@ -269,10 +278,11 @@ class Driver:
         return self._send_start(i, p.body32(self._id(i), p.TIME_DISPENSE, ms), can_ask=False)
 
     def dispense_ticks(self, i: int, ticks: int, speed: int = FULL_SPEED) -> bool:
-        """The firmware ignores a dispense while its motor runs, so after a lost ACK we ask:
-        running means it arrived; stopped means resend (a burst too short to still be running
-        by then would be poured twice - bursts are >= MIN_PULSE_TICKS, well over that)."""
-        return self._send_start(i, p.body16(self._id(i), p.TICK_SPEED_DISPENSE, ticks, speed))
+        """Start a burst of `ticks`. The dispenser counts the ticks and stops itself; until then
+        it ACKs and ignores another dispense. After a lost ACK we ask whether it is dispensing
+        (see _send_start)."""
+        return self._send_start(i, p.body16(self._id(i), p.TICK_SPEED_DISPENSE, ticks, speed),
+                                min_seconds=ticks / FASTEST_TICKS_PER_SECOND)
 
     def is_dispensing(self, i: int) -> tuple[int, int]:
         """(dispensing, over_current); (-1, -1) if every try failed (motor noise, garbled relay):
@@ -376,6 +386,10 @@ class Driver:
         for ml in amounts.values():
             if ml and not 0 < ml <= MAX_DISPENSE_ML:
                 raise DriverError(f"refusing to pour {ml} ml (limit {MAX_DISPENSE_ML})")
+        for i, per_ml in (ticks_per_ml or {}).items():
+            if amounts.get(i) and not MIN_TICKS_PER_ML <= per_ml <= MAX_TICKS_PER_ML:
+                raise DriverError(f"refusing {per_ml} ticks/ml on dispenser #{i + 1} "
+                                  f"({MIN_TICKS_PER_ML:g}-{MAX_TICKS_PER_ML:g})")
         jobs = {}
         for i, ml in amounts.items():
             if ml:
@@ -404,13 +418,15 @@ class Driver:
                 for kick in [k for k in kicks if k[0] <= now]:
                     kicks.remove(kick)
                     at, i, speed = kick
-                    if now - at > KICK_LATE:  # the loop was held up: the burst may be over
+                    # by the clock now, not `now`: the slow-downs before this one took time too
+                    if (time.monotonic() - start) * scale - at > KICK_LATE:  # the burst may be over
                         log.warning("dispenser #%d: too late to slow down; it runs at full speed", i + 1)
                         continue
-                    kicked.add(i)
-                    if i in running and not self.set_motor_speed(i, speed):
-                        log.warning("dispenser #%d: slowing to speed %d failed; it runs on at full speed",
-                                    i + 1, speed)
+                    if i in running:
+                        kicked.add(i)
+                        if not self.set_motor_speed(i, speed):
+                            log.warning("dispenser #%d: no ACK for slowing to speed %d; it may run on at "
+                                        "full speed", i + 1, speed)
                 # Send the bursts that are due. A pump's next burst waits for its last one to
                 # finish: the firmware ignores (but ACKs) a dispense while the motor is running.
                 waiting: set[int] = set()
@@ -448,23 +464,68 @@ class Driver:
                     silent.pop(i, None)
                     if over_current:
                         stalled = i
-                        raise OverCurrentError(f"pump #{i + 1} stalled (over current); other pumps stopped")
+                        raise OverCurrentError(f"pump #{i + 1} stalled (over current)")
                     if dispensing == 0:
                         running.discard(i)
                         finished[i] = round((time.monotonic() - start) * scale, 1)  # its last burst
+                        if i in kicked:
+                            # A speed change that reached the pump just after its burst ended has
+                            # started it again with no tick count (and it says "not dispensing").
+                            kicked.discard(i)
+                            self._stop_quietly([i])
                 if pending or running:
                     due = min((at for at, *_ in pending + kicks), default=now + poll * scale)
                     time.sleep(max(0.0, min(poll, (due - now) / scale)))
-        except BaseException:
-            # Changed from mixer._dispense_recipe, which left the other pumps running when one
-            # stalled or a dispense command failed. Stop every pump we started; the stalled one
-            # has already stopped itself and ignores commands until reset.
-            self._stop_quietly(j for j in active if j != stalled)
+        except BaseException as e:
+            # The pour is cut short: nothing more is started. The pumps already running finish
+            # their bursts first, as in the old app (see _let_finish for why they can't just be
+            # stopped), unless we're out of time or being interrupted. Then every pump we
+            # started is told to stop; the stalled one has stopped itself and ignores commands
+            # until reset.
+            others = [j for j in active if j != stalled]
+            if isinstance(e, Exception):
+                self._let_finish(others, deadline)
+            self._stop_quietly(others)
             raise
-        # A speed change that reached a pump just after its burst ended would start it with no
-        # tick target (and is_dispensing would say it's stopped): make sure.
-        self._stop_quietly(sorted(kicked))
         return finished
+
+    def _let_finish(self, indexes, deadline: float) -> list[int]:
+        """wait_finished(), for pumps about to be stopped: says which are stopped part-way.
+
+        The firmware can't cancel a tick dispense. Speed 0 stops the motor, but the dispenser
+        still counts itself as dispensing, with the rest of its count: it ACKs and ignores
+        every new dispense, and the next speed command runs the old count off. The router's
+        reset doesn't clear that; only its power does. So a pump is only stopped part-way when
+        there is no other way, and Driver.stuck() finds the ones that were."""
+        left = self.wait_finished(indexes, deadline)
+        for i in left:
+            log.error("pump #%d is being stopped part-way through its count: it will need its power "
+                      "switched off and on", i + 1)
+        return left
+
+    def wait_finished(self, indexes, deadline: float) -> list[int]:
+        """Wait (until `deadline`, a time.monotonic() value) for these pumps to finish the tick
+        counts they are on; return the ones that didn't. Asks each at least once."""
+        waiting = set(indexes)
+        try:
+            while waiting:
+                for i in sorted(waiting):
+                    dispensing, over_current = self.is_dispensing(i)
+                    if dispensing == 0 or over_current == 1:
+                        waiting.discard(i)
+                if not waiting or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.1)
+        except Exception:
+            log.exception("could not wait for the running pumps to finish")
+        return sorted(waiting)
+
+    def stuck(self) -> list[int]:
+        """Indexes of the dispensers that say they are dispensing. Ask when nothing should be:
+        after a discovery (the router's reset stops every motor) or at start-up. Such a pump was
+        stopped part-way through a count (see _let_finish) and pours wrong amounts until its
+        power is switched off and on."""
+        return [i for i in range(self.count()) if self.is_dispensing(i)[0] == 1]
 
     # ---------------------------------------------------------------- private
 
@@ -483,6 +544,7 @@ class Driver:
         full-speed rate and left out of the timing. Raises OverCurrentError on a stall."""
         scale = getattr(self.ser, "time_scale", 1.0)
         found: dict[int, dict[int, float]] = {i: {} for i in indexes}
+        deadline = time.monotonic()
         try:
             for speed in speeds:
                 kick = speed < FULL_SPEED
@@ -496,13 +558,13 @@ class Driver:
                         started[i] = time.monotonic()
                     time.sleep(stagger)
                 running = dict(started)
+                deadline = time.monotonic() + (seconds * 4 + 5) / scale
                 if kick:
                     for i, t in started.items():
                         time.sleep(max(0.0, t + KICK_SECONDS / scale - time.monotonic()))
                         if (time.monotonic() - t) * scale > KICK_SECONDS + KICK_LATE or not self.set_motor_speed(i, speed):
                             running.pop(i)  # ran (or may run) at full speed: no measurement
                 seen: dict[int, float] = {}  # last time each was still running
-                deadline = time.monotonic() + (seconds * 4 + 5) / scale
                 waiting = set(started)
                 while waiting and time.monotonic() < deadline:
                     for i in sorted(waiting):
@@ -514,6 +576,8 @@ class Driver:
                             seen[i] = asked
                         elif dispensing == 0:
                             waiting.discard(i)
+                            if kick:
+                                self._stop_quietly([i])  # in case its slow-down came after the burst
                             if i in running:
                                 end = (seen.get(i, asked) + asked) / 2  # between the last two polls
                                 secs = (end - running[i]) * scale
@@ -525,11 +589,22 @@ class Driver:
                                 if secs > 0 and done > 0:
                                     found[i][speed] = round(done / secs, 1)
                     time.sleep(0.02)
-                for i in waiting:
-                    log.warning("pump #%d didn't finish %d ticks at speed %d in time", i + 1, ticks[i], speed)
-                    self._stop_quietly([i])
+                if waiting:
+                    # Too slow at this speed (or its tick sensor is dead). Stopping it would leave
+                    # it part-way through its count (_let_finish): run the count off at full speed.
+                    for i in sorted(waiting):
+                        log.warning("pump #%d didn't finish %d ticks at speed %d in time", i + 1, ticks[i], speed)
+                        self.start(i)
+                    left = self._let_finish(waiting, time.monotonic() + (seconds + 5) / scale)
+                    self._stop_quietly(sorted(waiting))
+                    if left:
+                        raise DriverError("pump " + ", ".join(f"#{i + 1}" for i in left)
+                                          + " didn't finish its run: it turns too slowly or doesn't count")
+        except Exception:
+            self._let_finish(indexes, deadline)  # a stall: the others finish the step they are on
+            raise
         finally:
-            self._stop_quietly(indexes)  # a late slow-down would leave a pump running with no target
+            self._stop_quietly(indexes)
         return found
 
     def _stop_quietly(self, indexes) -> None:
@@ -589,14 +664,21 @@ class Driver:
                 "dispenser #%d: packet type %d failed %d time(s), last: %s", i + 1, body[1], tries, reason)
         return None
 
-    def _send_start(self, i: int, body: bytes, can_ask: bool = True) -> bool:
+    def _send_start(self, i: int, body: bytes, can_ask: bool = True, min_seconds: float = 0.0) -> bool:
         """Send a command that starts the motor. Resent only when it surely didn't run: the
-        dispenser said our packet arrived garbled, or (`can_ask`) it says its motor isn't running."""
+        dispenser said our packet arrived garbled, or (`can_ask`) it says it isn't dispensing
+        while a burst that had arrived would still be going (`min_seconds`: the shortest it
+        could last). If it says so later than that, the burst may have come and gone: it is not
+        sent again and counts as sent - a few ml short is better than poured twice, or than
+        giving up on the whole drink. With the short ACK wait that only happens to bursts under
+        about 6 ticks, or when the question itself needed retries."""
+        scale = getattr(self.ser, "time_scale", 1.0)
         reason = ""
         for attempt in range(self.retries):
             if attempt:
                 self.stats["retried"] += 1
-            ok, reason, rejected = self._send_once(i, body)
+            sent = time.monotonic()
+            ok, reason, rejected = self._send_once(i, body, START_ACK_TIMEOUT)
             if ok:
                 return True
             if not rejected:
@@ -604,10 +686,15 @@ class Driver:
                     break  # it may be running: don't risk running it twice
                 dispensing, _ = self.is_dispensing(i)
                 if dispensing == 1:
-                    log.info("dispenser #%d: ACK lost (%s) but the motor runs: command arrived", i + 1, reason)
+                    log.info("dispenser #%d: ACK lost (%s) but it is dispensing: command arrived", i + 1, reason)
                     return True
                 if dispensing < 0:
                     break  # can't tell
+                if (time.monotonic() - sent) * scale >= min_seconds:
+                    self.stats["start unsure"] += 1
+                    log.warning("dispenser #%d: ACK lost (%s) and too late to tell whether the burst ran: "
+                                "not sent again", i + 1, reason)
+                    return True
             log.debug("dispenser #%d, start command try %d/%d: %s", i + 1, attempt + 1, self.retries, reason)
         self.stats["failed"] += 1
         log.error("dispenser #%d: start command (packet type %d) failed, last: %s", i + 1, body[1], reason)

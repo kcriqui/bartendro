@@ -3,8 +3,8 @@
 A fully working copy of the web app with **simulated pumps**, reachable from anywhere through
 Tailscale Funnel. Visitors only need a browser; Tailscale runs on the NAS. The demo starts from
 a copy of the bot database committed as `deploy/demo-bot.db` and resets on every restart.
-To update the demo's drinks and bottles: copy `build/bartendro.db` over `deploy/demo-bot.db`, push,
-redeploy. (`bartendro-web --showcase` instead starts from the bundled drinks + 15 demo bottles.)
+To update the demo's drinks and bottles: `bartendro-db --db build/bartendro.db backup deploy/demo-bot.db`
+(not a plain file copy: the last changes may still be in `bartendro.db-wal`), push, redeploy. (`bartendro-web --showcase` instead starts from the bundled drinks + 15 demo bottles.)
 There's no login: anyone with the link can use everything, admin included; logo uploads are off.
 The simulator page (`/sim`, "Sim" in the top bar) keeps its Jam / level buttons on a demo
 unless the server runs with `--sim-view-only`. Visitors share one bot, so one visitor can jam a

@@ -246,8 +246,6 @@ def main(argv=None) -> int:
         # dispensers the last discovery found when they still answer.
         with open_driver(device=args.device, i2c_bus=args.i2c_bus, simulate=args.sim,
                          ports=args.ports, resume=args.fn is not cmd_discover) as driver:
-            if args.sim:
-                driver.sim.time_scale = 1.0
             return args.fn(driver, args)
     except (ConnectError, RouterError, DriverError) as e:
         print(f"error: {e}", file=sys.stderr)

@@ -23,7 +23,7 @@ class ConfigError(Exception):
 @dataclass
 class HardwareConfig:
     ports: int = 15            # router ports: 15 (Bartendro router) or 3 (mini-router)
-    dispensers: int | None = None  # how many dispensers should be found (warn if not); None = don't check
+    dispensers: int | None = None  # how many dispensers must be found (else no pours); None = don't check
     serial_device: str = ""    # empty: /dev/serial0, ttyAMA0, ttyS0
     i2c_bus: int = 1
     status_led: bool = True

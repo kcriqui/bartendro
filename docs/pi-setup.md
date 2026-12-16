@@ -113,6 +113,14 @@ sudo cp docs/bartendro.example.toml /etc/bartendro/bartendro.toml   # then edit:
 .venv/bin/bartendro-db upgrade          # creates /var/lib/bartendro/bartendro.db
 ```
 
+Set `dispensers` in the config to the number of pumps the bot has. Pumps are numbered in the
+order they are found, so if one doesn't answer (a loose cable), every pump after it would pour
+from the next bottle along; with `dispensers` set the bot says which pump is missing and refuses
+to pour until a Reset finds them all.
+
+Back the database up with `.venv/bin/bartendro-db backup /some/where/bartendro.db`, also while the
+bot is running. Don't copy the file itself: its last changes may still be in `bartendro.db-wal`.
+
 To keep the drinks and dispenser setup from an old bot, copy its `bartendro.db` off the old SD
 card. It's in the `ui/` folder of the old checkout (e.g. `/home/<user>/bartendro/ui/bartendro.db`;
 the old start script used `/home/robert/bartendro/ui`). Then:

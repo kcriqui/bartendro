@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .db import open_db, recipes
+from .db import open_db, recipes, remove_database
 from .db.models import Dispenser, Drink, Ingredient, Party, PartyDrink
 
 BOTTLES = ["Vodka", "Tequila", "Rum, White", "Gin", "Whiskey, Rye", "Triple Sec", "Coffee Liqueur",
@@ -23,7 +23,7 @@ PARTY_DRINKS = ["Margarita", "Moscow Mule", "Cosmopolitan", "Negroni", "Screwdri
 def build(path: str | Path) -> sessionmaker[Session]:
     """(Re)create the showcase database at `path` and return a session factory for it."""
     path = Path(path)
-    path.unlink(missing_ok=True)
+    remove_database(path)
     Session = open_db(path)
     with Session() as s:
         recipes.load(s)

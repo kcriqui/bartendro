@@ -22,8 +22,10 @@ comment (e.g. "discovery retries are now bounded").
   it finish with the longest; one too small to slow down that far runs at 128 and starts late.
   Bursts slower than 192 start at full speed for 0.2 s, then drop (`set_motor_speed`: the firmware
   keeps the tick target). A speed change reaching a pump after its burst ended would start it
-  with no target, so bursts must be >= 30 ticks to be kicked, a late slow-down is skipped, and
-  kicked pumps are stopped at the end of the pour. Option `pump_max_speed` (192) caps every
+  with no target, so bursts must be >= 30 ticks to be kicked, a late slow-down is skipped (by
+  the clock just before it is sent), it is sent once with a 0.1 s wait for its ACK (a retry
+  seconds later is what arrived after the burst), and a slowed pump is told to stop as soon as
+  its burst is over. Option `pump_max_speed` (192) caps every
   drink and shot pump; priming and cleaning stay at full speed. **Pump speeds** (2026-12-12):
   cleaning (option `calibrate_when_cleaning`, on) runs `driver.measure_speeds()` instead of 10 s
   at full speed - every pump at once, ~3 s at each of 255/192/160/128, timed from the status polls
@@ -35,7 +37,7 @@ comment (e.g. "discovery retries are now bounded").
   them late so all finish at once, "off" = the old app (all start at once, so the smallest pours
   finish first and the top of the glass is the longest pour - usually the booze). Timed with
   option `pump_ticks_per_second` (27: measured 26-29 dry, 2026-12-12). A pump's next burst waits for its last
-  one: the firmware ignores (but ACKs) a dispense while its motor runs. Some firmware commands are ported
+  one: the firmware ignores (but ACKs) a dispense while it counts itself as dispensing. Some firmware commands are ported
   but unused (comm_test, LED patterns, flush_saved_tick_count, set_liquid_level_thresholds) - keep.
   **Firmware versions** (2026-12-12): discovery asks every dispenser (`Dispenser.version`; the
   old app asked #1 only); v2 (V2 boards, pre-2014) ACKs GET_VERSION but never answers. Same
@@ -45,10 +47,29 @@ comment (e.g. "discovery retries are now bounded").
   **Retries** (2026-12-12): every command goes through `_exchange` (up to `RETRIES` = 3 tries;
   each failed try logged at DEBUG, running out of tries at ERROR). Commands that start a motor go
   through `_send_start`: resent only if the dispenser said our packet arrived garbled, or (tick
-  dispenses) it says its motor isn't running - a timed run can't be asked, so it isn't resent
+  dispenses) it says it isn't dispensing while a burst that had arrived would still be going.
+  The wait for a start command's ACK is 0.1 s, so the question is asked ~0.15 s after the send;
+  only a burst under ~6 ticks can be over by then, and it is not sent again (counted in
+  `stats["start unsure"]`): until 2026-12-15 the wait was 2 s and a short burst whose ACK was
+  lost was poured twice. A timed run can't be asked, so it isn't resent
   after a lost ACK. Pattern segments aren't repeated (they'd be added twice). LED broadcasts
   (no ACK) are sent twice. `driver.stats` counts packets, retries, failures and their reasons.
-- `simulator.py` - fake router + dispensers speaking the real protocol. `connect.py` - open the
+  **A pour cut short** (2026-12-15; a stall, a start command that failed): nothing more is
+  started and the pumps already running finish the bursts they are on (`_let_finish`), as in the
+  old app; then the error is reported. They can't just be stopped: the firmware has no cancel,
+  and a dispenser stopped part-way keeps counting itself as dispensing, through the router's
+  reset, and pours wrong amounts until its power is cycled (see the simulator notes below).
+  Same in `measure_speeds`; a pump too slow to finish a step has its count run off at full
+  speed. Only a pour out of time (120 s) or an interrupt stops pumps part-way.
+  `Driver.stuck()` lists dispensers in that state.
+  **Checks after every discovery and at start-up** (`Bot._check_pumps`, 2026-12-15): a stuck
+  dispenser, or a number of dispensers other than `[hardware] dispensers` in the bot's config
+  (after one more discovery), puts the bot in ERROR with what to do; no pours until a Reset
+  finds things right. Pumps are numbered in the order found, so a missing one would otherwise
+  shift every later pump to the next bottle. Without `dispensers` in the config the count isn't
+  checked. Discovery asks a port again if even one byte came back.
+- `simulator.py` - fake router + dispensers speaking the real protocol, modelled on the firmware
+  source (see "The simulator follows the firmware" below). `connect.py` - open the
   hardware or the simulator; on hardware, `Driver.connect()` reuses the dispensers the last
   discovery found if they all answer a ping (no reset), else discovers. `bartendro-hw discover`
   and the Reset button always discover.
@@ -106,9 +127,35 @@ the top bar (shown only when simulating) opens it in a window of its own. Fed by
 `/ws/sim` (state sent when it changes, at most every 0.1 s). Controls: **Jam** (the pump stalls
 when it runs, like a blocked tube: current sense, blinking red, the bot asks for a reset) and
 level buttons (Full / Low / Out; only used with "use liquid level sensors" on).
-`--sim-view-only` hides them and refuses `/api/sim/...` (for a public copy; the hosted demo keeps them). The simulator
-(`hw/simulator.py`) behaves like the firmware here: a stalled dispenser ignores motor and LED
-commands until the router's reset restarts it.
+`--sim-view-only` hides them and refuses `/api/sim/...` (for a public copy; the hosted demo keeps them).
+
+**The simulator follows the firmware (`hw/simulator.py`, rewritten 2026-12-15)** from
+`firmware/dispenser/dispenser.c`, `common/serial.c` and `router/router.c`, function by function,
+after a code review found the old model differed from the firmware exactly where the driver was
+wrong. `tests/test_simulator.py` pins each behaviour to the firmware code it comes from. If the
+simulator and the firmware disagree, the firmware is right. What a driver change has to live with:
+- **"Dispensing" is a flag, not the motor.** A tick dispense sets the flag and a target; only
+  reaching the target, or a stall of that pump, clears them. Speed 0 stops the motor and leaves
+  both. While the flag is set a new dispense is ACKed and ignored.
+- **The router's reset is not a restart.** It clears the stall flag, sets the direction to
+  forward, stops the motor and goes back to the id phase. The flag, target and tick counter stay.
+  Only a power cycle clears them (`SimDispenser.power_cycle()`).
+- **A speed command on an idle pump runs it with no target**, until told to stop, and
+  `is_dispensing` answers "no" all the while. On a pump stopped mid-count it finishes the old count.
+- **Packets:** every ACK is sent twice; after a reply the dispenser takes the next byte it hears
+  as the Pi's ACK; a timed run (`TIME_DISPENSE`) blocks the dispenser until it ends; the liquid
+  level is only measured when asked; a dispenser with id 0 or 255 says nothing at all.
+- **Time:** bytes take 1.04 ms each (9600 baud), a read waits for its timeout, port selection and
+  the reset pulse take as long as on the bot. `SimBus.time_scale` speeds all of it up together
+  with the pumps (tests use 10-1000), so "which comes first" stays as on real hardware. At high
+  scales Python's own time counts for more than on the bot: timing tests use 1-10.
+- Pumps turn at 27 ticks/s at full speed and follow the measured duty curve (nothing below ~100).
+- `SimBus.fault` lets a test lose a packet or its reply.
+- Not modelled: garbled bytes, motor inertia, the debug text interface's commands, custom LED
+  patterns, a reset sent while the router is still busy with the last one.
+
+`tests/test_findings.py` holds pump faults that are known and not fixed yet, as tests that are
+expected to fail (strict: fixing one means removing its mark).
 
 **Other:** `config.py` (per-bot TOML, `docs/bartendro.example.toml`), `cli.py` (`bartendro-hw`),
 `dbcli.py` (`bartendro-db`), `showcase.py` (bundled drinks + 15 bottles + a demo party for
@@ -120,6 +167,29 @@ commands until the router's reset restarts it.
 `start_bartendro.sh` are the original project's (Python 2) - not part of the rewrite.
 
 ## Web app
+
+- **The server decides amounts** (2026-12-15): a drink can be at most twice its normal size
+  (`bot.MAX_SIZE_FACTOR`, what the drink page's "+" reaches); shots and test pours are always the
+  option's size (`/api/shot` and `/api/dispenser/N/test` take no amount); a pump's ticks/ml must
+  be 1-10 (`driver.MIN_/MAX_TICKS_PER_ML`), checked where it is saved, ignored with a warning if
+  an older value is out of range, and refused by the driver as the last stop. Before, one typo
+  in the ticks/ml box or one hand-made request poured a litre.
+- **Pop-ups** (`app.js`): the "Pouring..." pop-up has no button, so a status that says the bot is
+  no longer pouring closes it (the page gets one whenever its WebSocket reconnects). Before, a
+  phone that slept or lost Wi-Fi mid-pour kept it until the page was reloaded.
+  `tests/test_app_js.py` runs the real app.js in Node against a stub page (skipped without Node).
+- **Stopping the service** (2026-12-15): `/ws` and `/ws/sim` watch for their socket closing
+  (`_until_closed`); they only send, and with nothing to send they used to keep uvicorn from
+  ever finishing its shutdown, so every restart on the Pi ran into systemd's 30 s and was killed.
+  After uvicorn has shut down, `Bot.shutdown()` refuses new actions, gives a pour in progress
+  20 s to end and be logged, then tells every motor to stop. A pour still running after that is
+  left alone: its counts end by themselves, and stopping a pump part-way would leave it stuck.
+  `server.py` takes over SIGTERM for this (uvicorn re-sends the signal that stopped it, which
+  would end the process before any of it ran). `tests/test_shutdown.py` stops the real server.
+- **Start-up** (`Bot._start`): pumps still on a count get 20 s to finish (a copy that was killed
+  mid-pour), then every motor is told to stop (one left running with no count would run for
+  ever: real dispensers aren't reset at start-up when they still answer), then the pump checks
+  above.
 
 - **Stack:** FastAPI + Jinja templates + ~400 lines of plain JS. No htmx or CDN: the bot's hotspot
   has no internet. WebSocket pushes pour status to every screen. **No login** (Kevin's call): anyone
@@ -192,7 +262,18 @@ Edit `models.py`, then `bartendro-db --db scratch.db revision -m "..."`, review 
 (test_upgrade_keeps_data, test_dbcli). `test_migrations_match_models` fails until the migration
 exists; `test_upgrade_keeps_data` checks a populated db survives. Migrations run with foreign keys
 off in one transaction (`db/migrations/env.py`) - batch mode drops and recreates tables, which
-otherwise breaks or cascade-deletes referencing rows. New options need no migration (missing keys
+otherwise breaks or cascade-deletes referencing rows. Enforcement is switched back on afterwards
+and checked (until 2026-12-15 the "on" was ignored, the app ran without it, and deleting a
+poured drink left `pour_log` / `party_drink` rows pointing at nothing, which stopped the next
+start). Rows like that are repaired at start by their reference's ON DELETE rule, with a
+warning in the log; only a reference a migration itself breaks stops the upgrade.
+**The database file** is in SQLite's write-ahead-log mode (`db.upgrade` switches it; 2026-12-15):
+readers and the writer don't block each other. Before, a page loading as a pour ended could lock
+the pour-log commit out for 5 s and put the bot in ERROR. The last commits are in
+`<file>-wal` until SQLite folds them in, so **never copy a database by copying the file**: use
+`bartendro-db backup DEST` (or `db.copy_database`; `--start-from` uses it), which gives one
+plain file. `db.remove_database` deletes the side files too. A pour that can't be logged is
+logged as an error and still counts as poured. New options need no migration (missing keys
 read as their default, `db/options.py`); options with a fixed list of values go in `CHOICES`
 (shown as a drop-down on Admin > Options). Enum columns store values
 (`values_callable`); keep `str` + `Enum` (not `StrEnum`: `str()` of the members differs).

@@ -30,9 +30,11 @@ const Bartendro = (() => {
   }
 
   let onOverlayClose = null;
+  let overlayBusy = false;  // the pop-up up now is a spinner with no button: only an event closes it
   function overlay({ title, text = "", manual = [], spinner = false, bad = false, reset = false, close = false,
                      autoHide = 0, go = null, goLabel = "Pour", bigGo = false, onClose = null }) {
     onOverlayClose = onClose;
+    overlayBusy = spinner;
     const o = $("#overlay");
     $("#overlay-title").textContent = title;
     $("#overlay-text").textContent = text;
@@ -58,7 +60,7 @@ const Bartendro = (() => {
     clearTimeout(overlayTimer);
     if (autoHide) overlayTimer = setTimeout(hideOverlay, autoHide);
   }
-  function hideOverlay() { $("#overlay").hidden = true; }
+  function hideOverlay() { $("#overlay").hidden = true; overlayBusy = false; }
   // Before every pour (drinks, tasters, shots): one pop-up with a big OK, plus any by-hand steps
   // that come first (ice, muddled mint) so the guest gets one pop-up, not two.
   function placeCup(go, { manual = [], instructions = "" } = {}) {
@@ -101,7 +103,9 @@ const Bartendro = (() => {
       overlay({ title: STATUS_TEXT[s.state], text: s.message, bad: true, reset: true, close: true });
     } else if (s.state === "cleaning") {
       overlay({ title: "Cleaning", text: "Flushing the lines…", spinner: true });
-    } else if (lastState === "cleaning") {
+    } else if (lastState === "cleaning" || (overlayBusy && s.state !== "pouring")) {
+      // Also a "Pouring..." pop-up whose "done" never arrived (the phone slept, the Wi-Fi
+      // dropped, the bot restarted): the status sent on reconnect says the pour is over.
       hideOverlay();
     }
     lastState = s.state;

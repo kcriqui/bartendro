@@ -51,7 +51,8 @@ WorkingDirectory=$REPO
 ExecStart=$REPO/.venv/bin/bartendro-web
 Restart=always
 RestartSec=15
-# time to finish requests and close the hardware connection
+# time to let a pour in progress finish (the app waits up to 20 s), stop the pumps and close
+# the hardware connection
 TimeoutStopSec=30
 
 [Install]

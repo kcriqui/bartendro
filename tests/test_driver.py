@@ -1,4 +1,5 @@
 import logging
+import time
 
 import pytest
 
@@ -67,8 +68,19 @@ def test_ports_limits_discovery():
     assert [(x.port, x.id) for x in d.dispensers] == [(0, 10), (2, 12)]
 
 
+class StuckLow:
+    """A port whose line reads 0 for every id query (a real dispenser with id 0 says nothing)."""
+    bus = None
+
+    def hear(self, data):
+        return bytes(data.count(b"?"))
+
+    def reset_line(self):
+        pass
+
+
 def test_id_zero_is_ignored_and_duplicates_are_dropped():
-    bus = SimBus({0: SimDispenser(0), 1: SimDispenser(7), 2: SimDispenser(7), 3: SimDispenser(9)})
+    bus = SimBus({0: StuckLow(), 1: SimDispenser(7), 2: SimDispenser(7), 3: SimDispenser(9)})
     d = make(bus)
     assert [x.id for x in d.dispensers] == [9]
     assert d.id_conflicts == [(7, [1, 2])]
@@ -108,34 +120,82 @@ def test_over_current_raises():
         d.pour_ml({0: 30})
 
 
-def test_stall_stops_the_other_pumps(monkeypatch):
-    monkeypatch.setattr(SimBus, "time_scale", 1.0)  # keep the long pour running
+def test_after_a_stall_the_other_pumps_finish_their_counts(monkeypatch):
+    # They can't be cut short: a dispenser stopped part-way stays "dispensing" (Driver._let_finish)
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
     bus = SimBus.with_dispensers(3)
     d = make(bus)
-    bus.ports[0].over_current = True
+    bus.ports[0].jammed = True
+    with pytest.raises(OverCurrentError, match="pump #1 stalled"):
+        d.pour_ml({0: 30, 1: 100, 2: 100})
+    assert [bus.ports[i].poured_ticks for i in range(3)] == [0, 278, 278]
+    assert not any(x.turning or x.dispensing for x in bus.ports.values())
+    bus.ports[0].jammed = False
+    d.discover()
+    assert d.stuck() == []
+
+
+def test_a_pulsed_pour_cut_short_starts_no_more_bursts(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    bus = SimBus.with_dispensers(3)
+    d = make(bus)
+    starts = []
+    real = d.dispense_ticks
+    d.dispense_ticks = lambda i, ticks, speed=255: starts.append(i) or real(i, ticks, speed)
+    bus.ports[0].jammed = True
     with pytest.raises(OverCurrentError):
-        d.pour_ml({0: 30, 1: 500, 2: 500})
-    assert not any(x.dispensing for x in bus.ports.values())
+        d.pour_ml({0: 120, 1: 60, 2: 60}, mixing="pulsed")
+    assert starts == [0, 1, 2]  # one burst each, then the stall was seen
+    assert 0 < bus.ports[1].poured_ticks < 166 and not any(x.dispensing for x in bus.ports.values())
 
 
-def test_timeout_stops_all_pumps(monkeypatch):
-    monkeypatch.setattr(SimBus, "time_scale", 1.0)
-    bus = SimBus.with_dispensers(2)
+def test_a_pour_out_of_time_stops_the_pumps_and_they_are_stuck(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 10.0)
+    bus = SimBus.with_dispensers(3)
     d = make(bus)
     with pytest.raises(DriverError, match="did not finish"):
-        d.pour_ml({0: 500, 1: 500}, timeout=0)
-    assert not any(x.dispensing for x in bus.ports.values())
+        d.pour_ml({0: 500, 1: 500}, timeout=0.3)
+    assert not any(x.turning for x in bus.ports.values())
+    assert d.stuck() == [0, 1]  # stopped part-way: they still count themselves as dispensing
+    d.discover()
+    assert d.stuck() == [0, 1]  # the router's reset doesn't clear it
+    for x in bus.ports.values():
+        x.power_cycle()
+    d.discover()
+    assert d.stuck() == []
 
 
-def test_failed_start_stops_pumps_already_running(monkeypatch):
-    monkeypatch.setattr(SimBus, "time_scale", 1.0)
+def test_after_a_failed_start_the_pumps_already_running_finish(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
     bus = SimBus.with_dispensers(2)
     d = make(bus)
     real = d.dispense_ticks
     monkeypatch.setattr(d, "dispense_ticks", lambda i, *a: False if i == 1 else real(i, *a))
     with pytest.raises(DriverError, match="dispenser #2 failed"):
-        d.pour_ml({0: 500, 1: 500})
-    assert not bus.ports[0].dispensing
+        d.pour_ml({0: 100, 1: 100})
+    assert bus.ports[0].poured_ticks == 278 and not bus.ports[0].turning and d.stuck() == []
+
+
+def test_measuring_speeds_after_a_stall_the_others_finish_their_step(monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    bus = SimBus.with_dispensers(3)
+    d = make(bus)
+    bus.ports[1].jammed = True
+    with pytest.raises(OverCurrentError, match="pump #2 stalled"):
+        d.measure_speeds([0, 1, 2], speeds=(255, 128), seconds=2.0)
+    assert not any(x.turning for x in bus.ports.values()) and d.stuck() == []
+
+
+def test_measuring_speeds_runs_off_the_count_of_a_pump_too_slow_to_finish(monkeypatch, caplog):
+    monkeypatch.setattr(SimBus, "time_scale", 10.0)
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    stiff = bus.ports[1]
+    real_rate = stiff._rate
+    stiff._rate = lambda: 0.0 if stiff.duty < 255 else real_rate()  # this pump doesn't turn below full speed
+    found = d.measure_speeds([0, 1], speeds=(255, 128), seconds=2.0, stagger=0.002)
+    assert 128 in found[0] and 128 not in found[1] and "didn't finish" in caplog.text
+    assert not any(x.turning for x in bus.ports.values()) and d.stuck() == []
 
 
 def test_liquid_levels_and_thresholds():
@@ -231,14 +291,14 @@ def test_matched_pour_kicks_slow_pumps_then_slows_them(monkeypatch):
     d.pour_ml({0: 90, 1: 45}, mixing="matched", max_speed=224)
     assert [(i, s) for i, _, s in starts] == [(0, 255), (1, 255)]  # every slowed pump gets a kick start
     assert changes[0] == (0, 224) and changes[1][0] == 1 and MIN_SPEED <= changes[1][1] < 192
-    assert stops == [0, 1]  # kicked pumps are stopped explicitly at the end
+    assert sorted(stops) == [0, 1]  # a slowed pump is told to stop when its burst is over
     for i, ml in ((0, 90), (1, 45)):
         assert bus.ports[i].poured_ticks == int(ml * TICKS_PER_ML)
     assert not any(x.dispensing for x in bus.ports.values())
 
 
 def test_max_speed_caps_every_mode(monkeypatch):
-    monkeypatch.setattr(SimBus, "time_scale", 20.0)  # at 1000x every slow-down would come too late
+    monkeypatch.setattr(SimBus, "time_scale", 5.0)  # much faster and every slow-down would come too late
     bus = SimBus.with_dispensers(2)
     d = make(bus)
     sent = []
@@ -282,9 +342,9 @@ def test_measure_speeds_on_the_simulator(monkeypatch):
     bus = SimBus.with_dispensers(2)
     d = make(bus)
     found = d.measure_speeds([0, 1], speeds=(255, 128), seconds=3.0)
-    for i in (0, 1):  # the simulator runs at 40 ticks/s x duty / 255
-        assert found[i][255] == pytest.approx(40, rel=0.2)
-        assert found[i][128] == pytest.approx(40 * 128 / 255, rel=0.3)
+    for i in (0, 1):  # the simulator's pumps: 27 ticks/s at full speed, 38% of that at 128
+        assert found[i][255] == pytest.approx(27, rel=0.2)
+        assert found[i][128] == pytest.approx(27 * 0.38, rel=0.3)
     assert not any(x.dispensing for x in bus.ports.values())
 
 
@@ -304,13 +364,14 @@ def test_pour_mixing_pours_exact_totals(mixing):
 
 
 def test_sim_ignores_dispense_while_running(monkeypatch):
-    monkeypatch.setattr(SimBus, "time_scale", 1.0)
+    monkeypatch.setattr(SimBus, "time_scale", 100.0)
     bus = SimBus.with_dispensers(1)
     d = make(bus)
-    assert d.dispense_ticks(0, 400)  # 10 s at full speed
-    assert d.dispense_ticks(0, 40)  # ACKed, but the firmware ignores it while running
+    assert d.dispense_ticks(0, 400)  # 15 s at full speed
+    assert d.dispense_ticks(0, 40)  # ACKed, but the firmware ignores it while dispensing
+    while d.is_dispensing(0)[0]:
+        time.sleep(0.01)
     assert bus.ports[0].poured_ticks == 400
-    d.stop(0)
 
 
 def flaky(monkeypatch, fail_every=2, reason="no ACK", rejected=False):
@@ -407,3 +468,32 @@ def test_status_check_failures_are_quiet_unless_a_pump_stays_silent(monkeypatch,
     assert bool(loud) is warns
     if warns:
         assert len(loud) == 1 and "hasn't answered status checks" in loud[0].getMessage()
+
+
+def test_a_port_that_answers_one_id_query_of_three_is_asked_again():
+    class Faint(SimDispenser):
+        """The first two id replies it sends while its port is selected are lost."""
+        asked = 0
+
+        def hear(self, data):
+            out = super().hear(data)
+            if data == b"?" and self.bus.selected == 1:
+                self.asked += 1
+                if self.asked in (1, 2):
+                    return b""
+            return out
+
+    bus = SimBus({0: SimDispenser(5), 1: Faint(6), 2: SimDispenser(7)})
+    d = make(bus)
+    assert [(x.port, x.id) for x in d.dispensers] == [(0, 5), (1, 6), (2, 7)]
+    assert any("port 1" in line and "short reply" in line for line in d.startup_log)
+
+
+def test_a_calibration_no_pump_can_have_is_refused():
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    with pytest.raises(DriverError, match="refusing 100 ticks/ml on dispenser #2"):
+        d.pour_ml({0: 30, 1: 30}, ticks_per_ml={1: 100})
+    assert sum(x.poured_ticks for x in bus.ports.values()) == 0
+    d.pour_ml({0: 30}, ticks_per_ml={0: 3.0, 1: 100})  # #2 isn't in this pour
+    assert bus.ports[0].poured_ticks == 90

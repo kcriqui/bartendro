@@ -24,12 +24,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import selectinload
 from starlette.datastructures import UploadFile
 
 from .. import __version__, eventlog, journal
-from ..bot import Bot, BusyError, CantPourError
+from ..bot import MAX_SIZE_FACTOR, Bot, BusyError, CantPourError, valid_ticks_per_ml
 from ..db import generation, options, recipes
 from ..db.menu import (
     by_category,
@@ -50,7 +50,7 @@ from ..db.menu import (
     uses,
 )
 from ..db.models import Dispenser, Drink, Ingredient, Kind, Party, PartyDrink, PourLog, RecipeItem, utcnow
-from ..hw.driver import TICKS_PER_ML
+from ..hw.driver import MAX_TICKS_PER_ML, MIN_TICKS_PER_ML, TICKS_PER_ML
 from ..hw.power import Watcher as PowerWatcher
 from .theme import DEFAULTS as THEME_DEFAULTS
 from .theme import theme_css
@@ -110,6 +110,29 @@ def _access_logger(path: Path | None):
     return record
 
 
+def _ticks_per_ml(value) -> float | None:
+    """A pump's calibration from a page: None for none, or a number a pump can really have."""
+    try:
+        per_ml = float(value) if value not in (None, "") else 0.0
+    except ValueError:
+        raise CantPourError(f"ticks/ml must be a number, not {value!r}") from None
+    if not per_ml:
+        return None
+    if not valid_ticks_per_ml(per_ml):
+        raise CantPourError(f"ticks/ml must be {MIN_TICKS_PER_ML:g}-{MAX_TICKS_PER_ML:g} "
+                            f"(the pumps do about {TICKS_PER_ML}), not {per_ml:g}")
+    return per_ml
+
+
+async def _until_closed(websocket: WebSocket) -> None:
+    """Returns when the socket is closed, by the browser or by the server shutting down. The
+    handlers only send; without this they noticed a closed socket at their next send, and with
+    nothing to send they kept the server from stopping at all."""
+    with suppress(WebSocketDisconnect, RuntimeError):
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+
+
 def slugify(name: str) -> str:
     return "-".join("".join(c if c.isalnum() else " " for c in name.lower()).split())
 
@@ -118,10 +141,6 @@ class MakeRequest(BaseModel):
     size_ml: float | None = None
     strength: int = 0
     tartness: int = 0
-
-
-class AmountRequest(BaseModel):
-    ml: float | None = None
 
 
 class RunRequest(BaseModel):
@@ -374,7 +393,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                                 for i in drink.items)
             return page(request, "drink.html", drink=drink, size=size, size_step=SIZE_STEP_ML,
                         tart_or_sweet=tart_or_sweet,
-                        max_size=size * 2, taster=int(options.get(s, "taster_size")))
+                        max_size=size * MAX_SIZE_FACTOR, taster=int(options.get(s, "taster_size")))
 
     @app.get("/shots")
     def shots(request: Request):
@@ -440,8 +459,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                 s.add(d)
                 ing = form.get(f"ingredient{n}", "")
                 d.ingredient_id = int(ing) if ing else None
-                cal = str(form.get(f"cal{n}", "")).strip()
-                d.ticks_per_ml = float(cal) if cal else None
+                d.ticks_per_ml = _ticks_per_ml(str(form.get(f"cal{n}", "")).strip())
             s.commit()
         if not bot.status()["busy"]:
             with suppress(BusyError):
@@ -614,6 +632,8 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                         return JSONResponse({"error": "still used by a drink or dispenser"}, status_code=400)
                     for spec in ing.specifics:
                         spec.generic_id = None
+                    # shots of it stay in the stats, without the name
+                    s.execute(update(PourLog).where(PourLog.ingredient_id == ing.id).values(ingredient_id=None))
                     s.delete(ing)
                     s.commit()
                 return RedirectResponse("/admin/ingredients", status_code=303)
@@ -826,13 +846,14 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
         return {"pouring": display_name(plan.name), "ml": round(plan.pumped_ml)}
 
     @app.post("/api/shot/{number}", status_code=202)
-    def api_shot(number: int, req: AmountRequest | None = None):
-        plan = bot.shot(number, req.ml if req else None, background=True)
+    def api_shot(number: int):
+        # The amounts of shots and test pours are the bot's options: a request can't ask for more.
+        plan = bot.shot(number, background=True)
         return {"pouring": display_name(plan.name), "ml": round(plan.pumped_ml)}
 
     @app.post("/api/dispenser/{number}/test", status_code=202)
-    def api_test(number: int, req: AmountRequest | None = None):
-        bot.test_dispense(number, req.ml if req else None, background=True)
+    def api_test(number: int):
+        bot.test_dispense(number, background=True)
         return {"ok": True}
 
     @app.post("/api/dispenser/{number}/clean", status_code=202)
@@ -863,7 +884,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                 d.ingredient = ing
             else:
                 d.ingredient = None
-            d.ticks_per_ml = req.ticks_per_ml if req.ticks_per_ml and req.ticks_per_ml > 0 else None
+            d.ticks_per_ml = _ticks_per_ml(req.ticks_per_ml)
             s.commit()
             makeable = makeable_drinks(s, dispenser_count=bot.dispenser_count)
             makes = _makes(makeable, d.ingredient) if d.ingredient else []
@@ -1022,15 +1043,18 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
         if record is not None:
             record(websocket.client.host if websocket.client else "", "WS", websocket, 101, time.monotonic())
         last = None
+        closed = asyncio.create_task(_until_closed(websocket))
         try:
-            while True:
+            while not closed.done():
                 state = sim_state()
                 if state != last:
                     await websocket.send_json(state)
                     last = state
-                await asyncio.sleep(SIM_PUSH_SECONDS)
+                await asyncio.wait({closed}, timeout=SIM_PUSH_SECONDS)
         except (WebSocketDisconnect, RuntimeError):
             pass  # closed by the browser
+        finally:
+            closed.cancel()
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket):
@@ -1039,13 +1063,20 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             record(websocket.client.host if websocket.client else "", "WS", websocket, 101, time.monotonic())
         q: asyncio.Queue = asyncio.Queue()
         clients.add(q)
+        closed = asyncio.create_task(_until_closed(websocket))
         try:
             await websocket.send_json(guest_event({"type": "status", **bot.status()}))
-            while True:
-                await websocket.send_json(await q.get())
+            while not closed.done():
+                event = asyncio.create_task(q.get())
+                await asyncio.wait({event, closed}, return_when=asyncio.FIRST_COMPLETED)
+                if not event.done():
+                    event.cancel()
+                    break
+                await websocket.send_json(event.result())
         except (WebSocketDisconnect, RuntimeError):
             pass  # closed by the browser
         finally:
+            closed.cancel()
             clients.discard(q)
 
     return app

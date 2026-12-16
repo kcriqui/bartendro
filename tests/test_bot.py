@@ -409,3 +409,138 @@ def test_v2_pumps_dont_run_backwards(sessions):
     b.driver.set_motor_direction = lambda i, d: (reversed_.append(i) if d == p.MOTOR_DIRECTION_BACKWARD else None) or real(i, d)
     b.run_pumps(None, 100, reverse=True)  # empty all lines: skips the v2 pump
     assert reversed_ == [0]
+
+
+def test_a_missing_pump_means_no_pours_instead_of_wrong_bottles(sessions):
+    # Pumps are numbered in the order found: without #3, the Baileys drinks would get #4's bottle.
+    b, bus = make_bot(sessions)
+    b.expected_dispensers = 15
+    unplugged = bus.ports.pop(2)
+    b.reset()
+    assert b.state is State.ERROR and b.dispenser_count == 14
+    assert "found 14 of 15 pumps: no answer from pump #3" in b.message and "Reset" in b.message
+    with pytest.raises(CantPourError, match="reset"):
+        b.make_drink(drink_id(sessions, "Black Russian"))
+    assert sum(x.poured_ticks for x in bus.ports.values()) == 0
+    bus.ports[2] = unplugged
+    b.reset()
+    assert b.state is State.READY and b.dispenser_count == 15
+
+
+def test_a_missing_pump_at_start_up_and_no_check_without_a_number(sessions):
+    bus = SimBus.with_dispensers(14)
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    b = Bot(driver, sessions, expected_dispensers=15)
+    b.start()
+    assert b.state is State.ERROR and "found 14 of 15 pumps: no answer from pump #15" in b.message
+    b = Bot(driver, sessions)  # no [hardware] dispensers in the config: whatever is found
+    b.start()
+    assert b.state is not State.ERROR
+
+
+def test_two_pumps_with_the_same_id_mean_no_pours(sessions):
+    bus = SimBus({port: SimDispenser(7 if port in (4, 9) else port + 20) for port in range(15)})
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    b = Bot(driver, sessions, expected_dispensers=15)
+    b.start()
+    assert b.state is State.ERROR and "found 13 of 15 pumps" in b.message
+    assert "router ports 4, 9 have the same id" in b.message
+
+
+def test_a_pump_stopped_part_way_needs_the_power_cycled(sessions):
+    b, bus = make_bot(sessions)
+    bus.ports[1].hear(p.encode(p.body16(2, p.TICK_SPEED_DISPENSE, 400, 255)))  # e.g. the app was killed
+    bus.ports[1].hear(p.encode(p.body8(2, p.SET_MOTOR_SPEED, 0)))              # mid-pour, then stopped it
+    b.reset()
+    assert b.state is State.ERROR and "pump #2 was stopped part-way" in b.message
+    assert "switched off and on" in b.message
+    with pytest.raises(CantPourError, match="reset"):
+        b.make_drink(drink_id(sessions, "Black Russian"))
+    b.reset()
+    assert b.state is State.ERROR  # Reset alone doesn't help
+    for x in bus.ports.values():
+        x.power_cycle()
+    b.reset()
+    assert b.state is State.READY
+
+
+def test_after_a_stall_the_next_drink_is_right(sessions, monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    b, bus = make_bot(sessions)
+    d = drink_id(sessions, "Black Russian")
+    bus.ports[1].jammed = True
+    plan = b.make_drink(d)
+    assert b.state is State.CURRENT_SENSE
+    assert bus.ports[0].poured_ticks == int(plan.pumps[1] * TICKS_PER_ML)  # #1 finished its count
+    bus.ports[1].jammed = False
+    b.reset()
+    assert b.state is State.READY
+    before = bus.ports[0].poured_ticks
+    b.make_drink(d)
+    assert b.state is State.READY
+    assert bus.ports[0].poured_ticks - before == int(plan.pumps[1] * TICKS_PER_ML)
+    assert bus.ports[1].poured_ticks == int(plan.pumps[2] * TICKS_PER_ML)
+
+
+def test_start_up_stops_a_pump_left_running_and_waits_for_one_on_a_count(sessions, monkeypatch):
+    # what a copy of the service that was killed can leave behind (real dispensers aren't reset
+    # at start-up when they still answer)
+    monkeypatch.setattr(SimBus, "time_scale", 50.0)
+    bus = SimBus.with_dispensers(15)
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    driver.start(3)                 # old-style cleaning: runs until told to stop
+    driver.dispense_ticks(5, 200)   # mid-pour: ends by itself
+    b = Bot(driver, sessions)
+    b.start()
+    assert b.state is State.READY
+    assert not any(x.turning for x in bus.ports.values())
+    assert bus.ports[5].poured_ticks == 200 and driver.stuck() == []
+
+
+def test_start_up_reports_a_pump_that_stays_stuck(sessions, monkeypatch):
+    monkeypatch.setattr(bot_mod, "START_WAIT", 0.2)
+    bus = SimBus.with_dispensers(15)
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    driver.dispense_ticks(5, 400)
+    driver.stop(5)
+    b = Bot(driver, sessions)
+    b.start()
+    assert b.state is State.ERROR and "pump #6 was stopped part-way" in b.message
+
+
+def test_shutdown_waits_for_the_pour_then_nothing_new_starts(sessions, monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    b, bus = make_bot(sessions)
+    d = drink_id(sessions, "Black Russian")
+    plan = b.make_drink(d, background=True)
+    assert b.shutdown(wait=10)
+    for n, ml in plan.pumps.items():  # the drink was finished, and logged
+        assert bus.ports[n - 1].poured_ticks == int(ml * TICKS_PER_ML)
+    with sessions() as s:
+        assert len(s.scalars(select(PourLog)).all()) == 1
+    with pytest.raises(BusyError):
+        b.make_drink(d)
+    with pytest.raises(BusyError):
+        b.reset()
+
+
+def test_shutdown_stops_a_pump_running_without_a_count_but_not_one_mid_pour(sessions, monkeypatch):
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    b, bus = make_bot(sessions)
+    b.driver.start(3)
+    assert bus.ports[3].turning
+    assert b.shutdown(wait=1) and not bus.ports[3].turning
+
+    b, bus = make_bot(sessions)
+    b.make_drink(drink_id(sessions, "Black Russian"), background=True)
+    assert b.shutdown(wait=0.05) is False  # still pouring: left alone, the counts end by themselves
+    assert any(x.turning for x in bus.ports.values())
+    for _ in range(1000):
+        if not any(x.turning for x in bus.ports.values()):
+            break
+        threading.Event().wait(0.01)
+    assert b.driver.stuck() == []

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import logging
+import os
+import sqlite3
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
+log = logging.getLogger(__name__)
 MIGRATIONS = Path(__file__).parent / "migrations"
 _generation = 0
 
@@ -39,7 +44,38 @@ def make_engine(path: str | Path) -> Engine:
     def _begin(conn):
         conn.exec_driver_sql("BEGIN")
 
+    @event.listens_for(engine, "checkin")
+    def _no_open_transaction(dbapi_conn, _record):
+        # After a COMMIT that failed, SQLAlchemy counts the transaction as over and skips the
+        # pool's rollback, but SQLite still has it open: the next BEGIN on this connection
+        # would fail ("cannot start a transaction within a transaction").
+        if dbapi_conn is not None and dbapi_conn.in_transaction:
+            dbapi_conn.rollback()
+
     return engine
+
+
+def remove_database(path: str | Path) -> None:
+    """Delete a database file and what SQLite keeps beside it. A leftover -wal file next to a
+    new database of the same name would be taken for that database's own."""
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        Path(f"{path}{suffix}").unlink(missing_ok=True)
+
+
+def copy_database(src: str | Path, dst: str | Path) -> None:
+    """Copy a database that may be in use to `dst` (replaced) as one plain file. A copy of
+    just the file can miss the last commits (they are in <file>-wal) or catch it half-written."""
+    if not Path(src).is_file():
+        raise FileNotFoundError(f"{src} does not exist")
+    uri = Path(src).resolve().as_uri()
+    # In a folder we can't write to (a container image), SQLite can't read a write-ahead-log
+    # database the normal way; nobody else can be writing it there either.
+    how = "mode=ro" if os.access(Path(src).resolve().parent, os.W_OK) else "immutable=1"
+    remove_database(dst)
+    with contextlib.closing(sqlite3.connect(f"{uri}?{how}", uri=True)) as a, \
+            contextlib.closing(sqlite3.connect(dst)) as b:
+        a.backup(b)
+        b.execute("PRAGMA journal_mode=DELETE")
 
 
 def _alembic_config(engine: Engine):
@@ -59,7 +95,24 @@ def upgrade(engine: Engine, revision: str = "head") -> None:
             "booze" in inspect(engine).get_table_names():
         raise RuntimeError("this is an old (Python 2) bartendro.db - use `bartendro-db import` "
                            "to copy it into a new database instead")
+    _write_ahead_log(engine)
     command.upgrade(_alembic_config(engine), revision)
+
+
+def _write_ahead_log(engine: Engine) -> None:
+    """Switch the database file to SQLite's write-ahead log (the file remembers it): readers and
+    the one writer then don't block each other. In the default mode a page that was loading
+    when a pour ended could lock the pour-log commit out for 5 s, after which the commit failed
+    (page handlers read on two connections at once). The last commits live in <file>-wal until
+    SQLite folds them in: copy a database with copy_database(), not by copying the file."""
+    with engine.connect() as conn:
+        raw = conn.connection.driver_connection  # outside any transaction
+        try:
+            mode = raw.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+        except sqlite3.OperationalError as e:
+            mode = f"unchanged ({e})"
+        if mode != "wal":  # a file system that can't do it: works as before, with the old risk
+            log.warning("database journal mode is %s, not wal", mode)
 
 
 def current_revision(engine: Engine) -> str | None:
