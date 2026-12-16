@@ -7,6 +7,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
+# the build date and time shown in the corner of every page (src/bartendro/build.py)
+RUN TZ=America/Los_Angeles date +%Y-%m-%dT%H:%M:%S%z > src/bartendro/BUILD
 COPY deploy/demo-bot.db ./
 COPY deploy/uploads ./uploads
 # /data and /logs open to any user: TrueNAS runs the container as the NAS user that owns the

@@ -32,6 +32,7 @@ from starlette.requests import HTTPConnection
 
 from .. import __version__
 from ..bot import Bot, BusyError, CantPourError, valid_ticks_per_ml
+from ..build import build_label
 from ..db import generation, options
 from ..db.menu import categories_of, display_name, makeable_drinks, uses
 from ..db.models import Drink, Ingredient, Party
@@ -164,6 +165,7 @@ class Site:
         self.uploads = uploads
         self.event_log = event_log
         self.banner = banner
+        self.build = build_label()  # asked once: the running code is what was there at the start
         self.allow_uploads = allow_uploads
         self.sim_controls = sim_controls
         self.power = power
@@ -192,7 +194,7 @@ class Site:
             response = self.templates.TemplateResponse(request, name, {
                 "v": static_version(*PAGE_FILES), "bot_name": self.bot_name,
                 "status": guest_event(self.bot.status()), "opts": opts, "amount": amount,
-                "version": __version__, "nav": nav, "party": party, "theme_css": theme_css(party),
+                "version": __version__, "build": self.build, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": self.banner, "allow_uploads": self.allow_uploads, "sim": self.sim is not None,
                 "power": self.power.status() if self.power else None, **ctx})
         preview = party_number(request.query_params.get("party"))

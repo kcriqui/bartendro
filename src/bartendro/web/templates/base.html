@@ -27,9 +27,12 @@
     {% if sim %}<a href="/sim" target="bartendro-sim" class="sim-link" title="Testing: watch the simulated pumps in a second window">Sim</a>{% endif %}
   </nav>
   <a class="logo" href="/">
-    {% if party and party.title %}<span class="party-title">{{ party.title }}</span>{% endif %}
-    {% if party and party.logo %}<img class="full" src="/uploads/{{ party.logo }}" alt="">
-    {% else %}<img class="full" src="/static/img/bartendro-logo.png" alt="{{ bot_name }}">{% endif %}
+    {# a party's own logo is the banner on the home screen (menu.html); this corner is always Bartendro's #}
+    <span class="party-name">
+      {% if party and party.title %}<span class="party-title">{{ party.title }}</span>{% endif %}
+      {% if build %}<span class="build" title="when this version of the software was made">{{ build }}</span>{% endif %}
+    </span>
+    <img class="full" src="/static/img/bartendro-logo.png" alt="{{ bot_name }}">
     <img class="robot" src="/static/img/partyrobot.png" alt="">
   </a>
 </header>

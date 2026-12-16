@@ -722,3 +722,16 @@ def test_duplicate_is_in_the_drink_editor_not_on_the_list(env):
         d = s.scalar(select(Drink)).id
     assert "/duplicate" not in client.get("/admin/drinks").text
     assert f"/admin/drink/{d}/duplicate" in client.get(f"/admin/drink/{d}").text
+
+
+def test_corner_shows_party_name_build_and_always_the_bartendro_logo(env):
+    client, _b, _, sessions = env
+    client.app.state.site.build = "2026-12-16 10:25"
+    with sessions() as s:
+        s.add(Party(id=77, name="Yurt", title="Yurt Weekend", logo="yurt.svg"))
+        s.commit()
+    page = client.get("/?party=77").text
+    corner = page.split('class="logo"')[1].split("</a>")[0]
+    assert "bartendro-logo.png" in corner and "yurt.svg" not in corner
+    assert corner.index("Yurt Weekend") < corner.index("2026-12-16 10:25")
+    assert '<img class="party-art" src="/uploads/yurt.svg"' in page  # the party's logo: the banner

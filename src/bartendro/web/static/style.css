@@ -27,10 +27,17 @@ a { color: var(--heading); }
 .top .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .top .logo img { height: 22px; display: block; }
 .top .logo .robot { display: none; height: 30px; }
+.top .party-name { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; text-align: right; }
 .top .party-title { font-weight: bold; color: var(--heading); font-size: 16px; }
+.top .build { color: #777; font-size: 11px; white-space: nowrap; }
 @media (max-width: 530px) {
   .top .logo .full { display: none; }
   .top .logo .robot { display: block; }
+  .top { padding: 0 8px; gap: 4px; }
+  .top nav a { padding: 13px 7px; font-size: 13px; }
+  .top .logo { gap: 6px; }
+  .top .party-title { font-size: 14px; }
+  .top .build { font-size: 10px; }
 }
 
 .statusbar { padding: 6px 16px; font-size: .9em; text-align: center; font-weight: bold; }
