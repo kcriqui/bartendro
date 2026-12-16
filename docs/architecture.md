@@ -300,6 +300,14 @@ expected to fail (strict: fixing one means removing its mark).
   with its amounts 212 -> 14, a + or - tap 154 -> 8, Shots 74 -> 20, Dispensers 232 -> 79,
   Drinks 305 -> 67, drink editor 179 -> 32, party editor 254 -> 37, Plan 178 -> 25. The first
   page after a change in Admin still reads everything again (about 0.18 s).
+- **What a screen itself spends** (the part the numbers above leave out): the last line of every
+  Admin page, "This page: waited N ms for the bot, on screen after N ms", opens into the same
+  for the last 8 pages that tab opened, the menu's included. It is the browser's own clock
+  (app.js `pageTimes`, Navigation and Paint Timing; nothing is sent to the bot): every page notes
+  its times in the tab's sessionStorage and only the Admin pages show them. "Tap" is finger
+  down until the page was asked for (the press is noted on the page before); "on screen" minus
+  "waited" is the screen's own work. A browser too old to report its first drawing (before
+  2017) gets the first frame after the page loaded instead.
 - **One process, about one core, by design.** uvicorn runs one worker; page requests use a small
   thread pool and pours run in a background thread, but Python runs one thread at a time and the
   work is mostly waiting on the serial / I2C link. Several processes would break the pour lock,

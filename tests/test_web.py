@@ -515,6 +515,17 @@ def test_party_robot_and_led_sign(env):
     client.get("/?party=0")
 
 
+def test_only_admin_pages_have_the_page_times_readout(env):
+    # app.js fills it in from the browser's own clock; the guests' pages stay as they were
+    client, *_ = env
+    for page in ("/admin", "/admin/drinks", "/admin/options", "/admin/log"):
+        html = client.get(page).text
+        assert 'id="page-times" class="page-times" hidden' in html, page
+        assert 'id="page-times-now"' in html and 'id="page-times-rows"' in html, page
+    for page in ("/", "/menu/all", "/shots", "/drink/1"):
+        assert "page-times" not in client.get(page).text, page
+
+
 def test_menu_cache_and_compression(env):
     client, _b, _, sessions = env
     r = client.get("/menu/all", headers={"Accept-Encoding": "gzip"})

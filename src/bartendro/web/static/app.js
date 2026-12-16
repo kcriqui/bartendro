@@ -477,6 +477,69 @@ const Bartendro = (() => {
   }
   document.querySelectorAll("canvas.led-sign").forEach(ledSign);
 
+  // ------------------------------------------------------------- page times
+  // What this screen spent on the pages it opened, by the browser's own clock, for the last line
+  // of the Admin pages. Every page notes its own (in this tab only, the last 8), so the menu's
+  // times can be read in Admin. In milliseconds:
+  //   tap:    finger (or mouse button) down until the browser asked for the page
+  //   waited: from then until the bot's answer began to arrive
+  //   shown:  from then until the page was first drawn
+  const TIMES = "bartendro-page-times", PRESSED = "bartendro-pressed", KEEP = 8;
+  function pageTimes() {
+    const perf = window.performance;
+    if (!perf || !perf.now) return;
+    const recall = (key, none) => {
+      try { return JSON.parse(sessionStorage.getItem(key)) || none; } catch (e) { return none; }
+    };
+    const keep = (key, value) => {
+      try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* no storage: no times */ }
+    };
+    const pressed = recall(PRESSED, 0);   // on the page before this one
+    document.addEventListener("pointerdown", () => keep(PRESSED, Date.now()), { capture: true, passive: true });
+
+    const entries = (type) => perf.getEntriesByType ? perf.getEntriesByType(type) : [];
+    const nav = entries("navigation")[0], old = perf.timing || {};   // `old`: browsers before 2017
+    const waited = nav ? nav.responseStart : old.responseStart - old.navigationStart;
+    const asked = perf.timeOrigin || old.navigationStart || 0;       // by the wall clock, like `pressed`
+    const back = nav ? nav.type === "back_forward" : !!perf.navigation && perf.navigation.type === 2;
+
+    function show(times) {
+      const box = $("#page-times");
+      if (!box) return;                    // not an Admin page
+      const ms = (n) => n === null ? "" : `${n} ms`;
+      $("#page-times-now").textContent =
+        `This page: waited ${times[0].waited} ms for the bot, on screen after ${times[0].shown} ms`;
+      const body = $("#page-times-rows");
+      body.innerHTML = "";
+      times.forEach((t, i) => {
+        const row = body.insertRow();
+        const cells = [t.page + (i ? "" : " (this page)") + (t.back ? " (Back)" : ""), ms(t.tap), ms(t.waited), ms(t.shown)];
+        for (const text of cells) row.insertCell().textContent = text;
+      });
+      box.hidden = false;
+    }
+    function note(shown) {
+      const tap = asked - pressed;         // a press over a second before didn't open this page
+      const times = [{ page: location.pathname, tap: pressed && tap >= 0 && tap < 1000 ? Math.round(tap) : null,
+                       waited: Math.round(waited), shown: Math.round(shown), back },
+                     ...recall(TIMES, [])].slice(0, KEEP);
+      keep(TIMES, times);
+      show(times);
+    }
+    // The browser reports the first drawing a little after it happened, so look for it a few
+    // times; one too old to report it gets the time of the first frame after the page loaded.
+    let frame = 0, looks = 0;
+    function look() {
+      const drawn = entries("paint").filter((p) => p.name === "first-contentful-paint")[0];
+      if (drawn) note(drawn.startTime);
+      else if (++looks < 10) setTimeout(look, 100);
+      else note(frame);
+    }
+    const loaded = () => requestAnimationFrame(() => { frame = perf.now(); setTimeout(look, 0); });
+    if (document.readyState === "complete") loaded(); else window.addEventListener("load", loaded);
+  }
+  pageTimes();
+
   showStatus(window.BARTENDRO.status);
   connect();
   return { drinkPage, drinkEditor, filterTable, sortableTable, pumpCards, toast, post };

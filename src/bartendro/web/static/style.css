@@ -218,6 +218,11 @@ input[type=checkbox]:not(.tick):focus { outline: 2px solid var(--edge); outline-
 .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin: 8px 0 12px; }
 .checks label.check { display: flex; gap: 8px; align-items: center; }
 .footer { color: var(--muted); font-size: .8em; margin-top: 30px; }
+.page-times { color: var(--muted); font-size: .8em; }
+.page-times summary { cursor: pointer; }
+.page-times table { margin: 6px 0; }
+.page-times th, .page-times td { padding: 2px 14px 2px 0; text-align: right; }
+.page-times th:first-child, .page-times td:first-child { text-align: left; }
 @media (max-width: 600px) { .grid { font-size: .9em; } .pump-buttons { white-space: normal; } }
 
 .pumps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 10px 0; }
