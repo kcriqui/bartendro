@@ -291,6 +291,8 @@ expected to fail (strict: fixing one means removing its mark).
     `menu.stock` reads the bottles and what's on hand in two.
   - The drink page carries its first amounts (`Bartendro.drinkPage({...})`) instead of fetching
     `/api/drink/<id>/plan` once loaded; + and - still ask, and that answer comes from what is kept.
+    Pages are sent with `Cache-Control: no-store`, so Back loads them again instead of showing a
+    saved copy with old amounts.
   - `menu._best_bottles` works on whole numbers with a bit per ingredient and scores a bigger
     set from the set it grew from (15 pumps: 10.8 s -> 0.7 s; a test holds it to the plain version).
   - gzip level 4 instead of 9 (3 ms a menu page instead of 12; pages 3-8% bigger); the bundled

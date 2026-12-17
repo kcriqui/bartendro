@@ -724,6 +724,18 @@ def test_a_change_by_another_program_shows_at_once(env):
     assert "Black Russian" not in client.get("/menu/all").text
 
 
+def test_browsers_keep_no_copy_of_a_page(env):
+    """Back must load the page again: a saved copy has the menu and the amounts of back then."""
+    client, _bot, _bus, sessions = env
+    with sessions() as s:
+        drink_id = s.scalar(select(Drink.id).where(Drink.enabled))
+    for url in ("/", "/menu/all", f"/drink/{drink_id}", "/shots", "/admin", "/admin/drinks"):
+        r = client.get(url)
+        assert r.status_code == 200
+        assert r.headers["cache-control"] == "no-store", url
+    assert "cache-control" not in client.get("/static/app.js").headers  # kept, as before
+
+
 def test_the_drink_page_brings_its_first_amounts(env):
     """The page used to ask /api/drink/<id>/plan as soon as it had loaded: a second request
     (0.15 s on a Pi 3B+) before the amounts showed. They are in the page now; + and - still ask."""

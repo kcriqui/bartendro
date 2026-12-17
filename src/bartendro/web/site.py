@@ -260,6 +260,9 @@ class Site:
                 "version": __version__, "build": self.build, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": self.banner, "allow_uploads": self.allow_uploads, "sim": self.sim is not None,
                 "power": self.power.status() if self.power else None, **ctx})
+        # Without this the browser's Back button shows its saved copy of a page, with the menu or a
+        # drink's amounts as they were then: the bottles or the recipe may have changed since.
+        response.headers["Cache-Control"] = "no-store"
         preview = party_number(request.query_params.get("party"))
         if preview:
             response.set_cookie(PREVIEW_COOKIE, str(preview), max_age=3600)
