@@ -1,0 +1,21 @@
+{% extends "admin/layout.html" %}
+{% set tab = "ingredients" %}
+{% block title %}Ingredients - {{ bot_name }}{% endblock %}
+{% block admin %}
+<p><a class="btn primary" href="/admin/ingredient/new">New ingredient</a>
+  <span class="hint">Click a heading to sort.</span></p>
+<table class="grid" id="ingredient-table">
+  <tr><th>Ingredient</th><th>Type</th><th class="center">ABV</th><th>Kind of</th></tr>
+  {% for i in ingredients %}
+  <tr>
+    <td data-sort="{{ i.name }}"><a href="/admin/ingredient/{{ i.id }}">{{ i.name }}</a>
+      {% if i.manual %}<span class="muted">by hand</span>{% endif %}
+      {% if i.id not in used %}<span class="muted">unused</span>{% endif %}</td>
+    <td>{{ "booze" if i.alcoholic else "mixer" }}{% if i.kind.value != "other" %}, {{ i.kind.value }}{% endif %}</td>
+    <td class="center" data-sort="{{ '%06.2f' % i.abv }}">{{ "%g" % i.abv }}%</td>
+    <td>{{ i.generic.name if i.generic else "" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}
+{% block scripts %}<script>Bartendro.sortableTable("#ingredient-table");</script>{% endblock %}

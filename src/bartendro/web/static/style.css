@@ -1,0 +1,256 @@
+/* The original Bartendro look (ui/content/static/css/bartendro.css + Bootstrap 2 buttons):
+   grey page, tan rounded frame around a white panel, blue headings, orange drink buttons,
+   green "pour" buttons, Verdana. Colours are variables so a party theme can override them
+   (base.html). Phone first; the 10" touchscreen (>= 900px) gets bigger type and more room. */
+:root {
+  --page: #dadada; --frame: #d9a180; --frame-inner: #b98160; --panel: #ffffff;
+  --text: #333333; --muted: #777777; --heading: #005991; --edge: #4788bf;
+  --btn-1: #fc9c64; --btn-2: #fa6c19; --go-1: #62c462; --go-2: #51a351;
+  --robot: #e3e4e4; --robot-tray: #9db9de; --robot-drink: #f3a96c; --robot-dots: #ee8421;
+  --bad: #bd362f; --ok: #51a351; --warn: #c09853;
+  --font: Verdana, Geneva, sans-serif;
+  color-scheme: only light;  /* no automatic dark mode (see base.html) */
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.4 var(--font); }
+a { color: var(--heading); }
+
+/* navbar: light gradient bar, links left, logo right (party robot on phones) */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+       padding: 0 12px; min-height: 46px; background: linear-gradient(#ffffff, #f2f2f2);
+       border-bottom: 1px solid #d4d4d4; position: sticky; top: 0; z-index: 5; }
+.top nav { display: flex; }
+.top nav a { color: #777; text-decoration: none; padding: 13px 12px; font-size: 14px; }
+.top nav a.on { color: #555; background: #e5e5e5; box-shadow: inset 0 3px 8px rgba(0,0,0,.125); }
+.top .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+.top .logo img { height: 22px; display: block; }
+.top .logo .robot { display: none; height: 30px; }
+.top .party-name { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; text-align: right; }
+.top .party-title { font-weight: bold; color: var(--heading); font-size: 16px; }
+.top .build { color: #777; font-size: 11px; white-space: nowrap; }
+@media (max-width: 530px) {
+  .top .logo .full { display: none; }
+  .top .logo .robot { display: block; }
+  .top { padding: 0 8px; gap: 4px; }
+  .top nav a { padding: 13px 7px; font-size: 13px; }
+  .top .logo { gap: 6px; }
+  .top .party-title { font-size: 14px; }
+  .top .build { font-size: 10px; }
+}
+
+.statusbar { padding: 6px 16px; font-size: .9em; text-align: center; font-weight: bold; }
+.statusbar.state-ready, .statusbar.state-starting { display: none; }
+.statusbar.state-low { background: #fcf8e3; color: var(--warn); }
+.statusbar.state-out, .statusbar.state-hard_out, .statusbar.state-error,
+.statusbar.state-current_sense { background: #f2dede; color: var(--bad); }
+.statusbar.state-pouring, .statusbar.state-cleaning { background: #dff0d8; color: #468847; }
+
+/* the frame: tan border, inner darker line, white panel */
+main { padding: 14px 10px 30px; max-width: 1200px; margin: 0 auto; }
+.frame { border: 6px solid var(--frame); border-radius: 15px; background: var(--frame); }
+.panel { background: var(--panel); border: 2px solid var(--frame-inner); border-radius: 7px; padding: 12px 14px 18px; }
+@media (min-width: 768px) {
+  main { padding: 20px; }
+  .frame { border-width: 12px; }
+  .panel { padding: 16px 22px 24px; }
+}
+
+h1 { color: var(--heading); font-weight: normal; font-size: 24pt; margin: .2em 0 .4em; }
+h2, h3 { color: var(--heading); font-weight: normal; }
+h3 { font-size: 16pt; margin: 1.2em 0 .5em; }
+.empty, .muted, .hint { color: var(--muted); }
+.muted { font-size: .85em; margin-left: .4em; }
+
+/* buttons: Bootstrap 2 btn-large btn-warning / btn-success with the blue border */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px;
+       padding: 0 16px; border: 2px solid var(--edge); border-radius: 6px; cursor: pointer;
+       color: #fff; font: inherit; font-size: 15px; text-decoration: none; text-shadow: 0 -1px 0 rgba(0,0,0,.25);
+       background: linear-gradient(var(--btn-1), var(--btn-2)); }
+.btn:active { filter: brightness(.92); }
+.btn.go, .btn.primary { background: linear-gradient(var(--go-1), var(--go-2)); }
+.btn.danger { background: linear-gradient(#ee5f5b, var(--bad)); }
+.btn.plain { background: linear-gradient(#ffffff, #e6e6e6); color: #333; text-shadow: none; border-color: #ccc; }
+.btn.small { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.btn.big { min-height: 56px; font-size: 17px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+/* editors: Save / Back / ... float at the bottom of the screen while the form scrolls */
+.action-bar { position: sticky; bottom: 0; border-radius: 0 0 6px 6px; z-index: 4; margin: 16px -14px -18px; padding: 10px 14px;
+              background: rgba(255, 255, 255, .96); border-top: 1px solid #ddd; box-shadow: 0 -3px 8px rgba(0,0,0,.06); }
+@media (min-width: 768px) { .action-bar { margin: 16px -22px -24px; padding: 10px 22px; } }
+.btn.toggle[aria-pressed="true"] { background: linear-gradient(var(--go-1), var(--go-2)); color: #fff; border-color: var(--edge); }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable::after { content: " \2195"; color: #bbb; font-size: .8em; }
+th.sortable[data-dir="asc"]::after { content: " \25B2"; color: var(--heading); }
+th.sortable[data-dir="desc"]::after { content: " \25BC"; color: var(--heading); }
+
+/* Drinks and shots to pick from: the whole card is the button, its name on a coloured strip
+   (orange: opens the drink; green: pours) and the rest on the panel's colour, which small print
+   needs to be readable. */
+.drinks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
+.drink-item { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: stretch;
+              justify-content: flex-start; width: 100%; min-height: 96px; padding: 0; overflow: hidden; cursor: pointer;
+              border: 2px solid var(--edge); border-radius: 8px; background: none; color: var(--text);
+              font: inherit; text-align: left; text-decoration: none; }
+/* not quite solid: the party robot behind the menu still shows through */
+.drink-item::before { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: 0;
+                      background: var(--panel); opacity: .85; }
+.drink-item:active { filter: brightness(.92); }
+.drink-item:disabled { opacity: .5; cursor: default; }
+.drink-item .name { display: block; padding: 9px 14px; font-size: 15pt; color: #fff; text-shadow: 0 -1px 0 rgba(0,0,0,.25);
+                    background: linear-gradient(var(--btn-1), var(--btn-2)); }
+.drink-item.shot .name { background: linear-gradient(var(--go-1), var(--go-2)); }
+.drink-item .about { display: block; padding: 7px 14px 9px; }
+.drink-item .ingredients { display: block; }
+/* three lines at most; the drink's page has all of it */
+.drink-item .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+@media (max-width: 480px) {
+  .drinks { grid-template-columns: 1fr; gap: 10px; }
+  .drinks.essentials { grid-template-columns: 1fr 1fr; }
+  .drinks.essentials .about { display: none; }
+  .drinks.essentials .drink-item { min-height: 0; }
+  .drinks.essentials .name { flex: 1; }
+  .drink-item { min-height: 0; }
+  .drink-item .name { font-size: 13pt; }
+}
+.sections { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.sections .btn { min-height: 60px; font-size: 14pt; justify-content: space-between; }
+.sections .count { font-size: 11pt; opacity: .85; }
+.back { margin-bottom: 8px; }
+.menu-body h1, .welcome { text-align: center; }
+.welcome { font-size: 14pt; color: var(--heading); margin: 0 0 6px; }
+/* the party robot as a faded backdrop behind the menus: big, washed out, never in the way */
+.panel, .menu-body { position: relative; isolation: isolate; }
+/* No overflow on .panel: any overflow other than visible stops .action-bar from sticking, and
+   overflow: clip is too new for the Fire tablet's browsers. The robot clips itself instead. */
+.robot-bg { position: absolute; z-index: -1; top: 16px; right: 0; bottom: 16px; left: 0; display: flex; justify-content: center;
+            pointer-events: none; opacity: .4; overflow: hidden; }
+/* colours stronger than the black lines, so it reads as colour without fighting the text */
+.robot-bg path[fill="#000"] { fill-opacity: .35; }
+/* the LED sign (party marquee): a dot matrix drawn by app.js */
+.led-sign { display: block; width: 100%; height: 88px; margin: 0 0 10px; border-radius: 8px; background: #0b0b0f;
+            border: 3px solid #2b2b33; box-shadow: inset 0 0 14px #000; }
+@media (min-width: 900px) { .led-sign { height: 128px; } }
+.robot-bg.right { justify-content: flex-end; padding-right: 3%; }
+.robot-bg svg { height: 100%; max-height: 680px; width: auto; max-width: 96%; }
+.party-art { display: block; width: 100%; max-width: 640px; max-height: 200px; object-fit: contain;
+             margin: 0 auto 10px; }
+h4 { color: var(--heading); font-weight: normal; margin: 14px 0 4px; }
+.sick { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; justify-content: center; }
+.sick img { height: 180px; }
+.sick p { font-size: 15pt; font-weight: bold; max-width: 420px; }
+
+/* drink page: blue "Make: ..." bar, recipe left, +/- stack right */
+.drink-heading { background: var(--heading); color: #fff; border-radius: 5px; padding: 8px 14px;
+                 font-size: 20pt; margin: 0 0 14px; font-weight: normal; }
+.drink-body { display: grid; gap: 18px; }
+.recipe { width: 100%; border-collapse: collapse; margin: 6px 0 12px; }
+.recipe td { padding: 4px 0; vertical-align: top; }
+.grid .center { text-align: center; font-variant-numeric: tabular-nums; }
+.recipe .num, .grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.subhead { color: var(--heading); font-size: 13pt; margin: 10px 0 2px; }
+.serve { color: var(--text); margin: 6px 0; }
+.serve .glass { display: inline-block; padding: 1px 8px; margin-right: 6px; border-radius: 4px;
+                background: #eee; font-size: .9em; }
+.stack { display: grid; gap: 12px; align-content: start; }
+.adjust { text-align: center; }
+.adjust-title { color: var(--heading); font-size: 18pt; }
+.adjust-row { display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; gap: 8px; }
+.adjust-row .btn { min-height: 44px; font-size: 22px; padding: 0; }
+.adjust-value { font-weight: bold; }
+.adjust-hints { display: grid; grid-template-columns: 56px 1fr 56px; font-size: 9pt; font-weight: bold; }
+.make-buttons { display: flex; gap: 10px; align-items: stretch; margin-top: 6px; }
+.make-buttons .btn { flex: 1; }
+.error { color: var(--bad); font-weight: bold; }
+.power-warning { background: #fcf8e3; border: 1px solid #fbeed5; color: #8a6d3b; padding: 8px 12px; border-radius: 4px; }
+@media (min-width: 768px) {
+  .drink-body { grid-template-columns: 5fr 7fr; gap: 30px; }
+}
+
+/* lightbox: white box with the tan border ("Now serving your ...") */
+.overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .55); display: flex;
+           align-items: center; justify-content: center; z-index: 20; padding: 16px; }
+.overlay-box { background: #fff; border: 12px solid var(--frame); border-radius: 15px; padding: 22px;
+               max-width: 520px; width: 100%; text-align: center; }
+.overlay-box h2 { margin: .1em 0 .2em; font-size: 24pt; }
+.overlay-box ul { text-align: left; font-size: 13pt; }
+.overlay-buttons { display: flex; gap: 10px; justify-content: center; align-items: center; margin-top: 16px; }
+.overlay-buttons .btn.huge { min-height: 72px; min-width: 200px; font-size: 22pt; border-radius: 10px; }
+.overlay.bad .overlay-box { border-color: var(--bad); }
+.overlay img.sick-robot { display: none; height: 120px; margin: 0 auto 8px; }
+.overlay.bad img.sick-robot { display: block; }
+.spinner { width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%;
+           border: 6px solid #eee; border-top-color: var(--btn-2); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30;
+         background: var(--bad); color: #fff; padding: 12px 18px; border-radius: 8px; max-width: 90vw; }
+
+/* admin */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 14px; border-bottom: 2px solid var(--frame); }
+.tabs a { padding: 8px 12px; border-radius: 6px 6px 0 0; color: var(--heading); text-decoration: none; }
+.tabs a.on { background: var(--frame); color: #fff; }
+.grid { border-collapse: collapse; width: 100%; }
+.grid th { text-align: left; color: var(--muted); font-weight: normal; font-size: .85em; }
+.grid td, .grid th { padding: 5px 6px; border-bottom: 1px solid #e5e5e5; vertical-align: middle; }
+.pump-buttons { white-space: nowrap; }
+.level-ok { color: var(--ok); } .level-low { color: var(--warn); } .level-out { color: var(--bad); }
+.events td { vertical-align: top; } .events .nowrap { white-space: nowrap; }
+.events .log-text { word-break: break-word; }
+.events .level-warning td { color: var(--warn); } .events .level-error td, .events .level-critical td { color: var(--bad); }
+.events pre { white-space: pre-wrap; font-size: .8em; margin: .3em 0 0; }
+select, input, textarea { font: inherit; color: var(--text); background: #fff; border: 1px solid #ccc;
+                          border-radius: 4px; padding: 6px 8px; max-width: 100%; }
+input.short { width: 6em; }
+/* tick boxes are drawn as on / off switches (class "tick": a plain tick box) */
+input[type=checkbox]:not(.tick) { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 48px; height: 28px;
+  margin: 0; padding: 0; border: 1px solid #b5b5b5; border-radius: 14px; background: #ccc; cursor: pointer;
+  vertical-align: middle; transition: background .15s; }
+input[type=checkbox]:not(.tick)::before { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .15s; }
+input[type=checkbox]:not(.tick):checked { background: var(--go-2); border-color: var(--go-2); }
+input[type=checkbox]:not(.tick):checked::before { transform: translateX(20px); }
+input[type=checkbox]:not(.tick):focus { outline: 2px solid var(--edge); outline-offset: 2px; }
+.form { display: grid; gap: 12px; max-width: 680px; }
+.form label { display: grid; gap: 4px; color: var(--muted); }
+.form label.check { display: flex; gap: 10px; align-items: center; color: var(--text); }
+.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin: 8px 0 12px; }
+.checks label.check { display: flex; gap: 8px; align-items: center; }
+.footer { color: var(--muted); font-size: .8em; margin-top: 30px; }
+.page-times { color: var(--muted); font-size: .8em; }
+.page-times summary { cursor: pointer; }
+.page-times table { margin: 6px 0; }
+.page-times th, .page-times td { padding: 2px 14px 2px 0; text-align: right; }
+.page-times th:first-child, .page-times td:first-child { text-align: left; }
+@media (max-width: 600px) { .grid { font-size: .9em; } .pump-buttons { white-space: normal; } }
+
+.pumps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin: 10px 0; }
+.pump { border: 1px solid #ddd; border-radius: 8px; padding: 8px 10px; display: grid; gap: 6px; background: #fafafa; }
+.pump-head { display: flex; gap: 8px; align-items: baseline; }
+.pump-makes summary { cursor: pointer; color: var(--muted); font-size: .9em; }
+.pump-makes ul { margin: 4px 0 0; padding-left: 18px; max-height: 180px; overflow-y: auto; font-size: .9em; }
+.pump-bottle { width: 100%; font-size: 15px; }
+.pump.saved { border-color: var(--ok); }
+.pump .pump-buttons { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; }
+#preview { background: #f5f5f5; border-radius: 6px; padding: 8px 10px; }
+#preview .bad { color: var(--bad); }
+
+/* 10" touchscreen and other big screens */
+@media (min-width: 900px) {
+  body { font-size: 16px; }
+  .drinks { grid-template-columns: 1fr 1fr 1fr; }
+  .sections { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .sections .btn { min-height: 72px; }
+}
+/* a tablet held upright: the home screen fills the height with bigger buttons */
+@media (orientation: portrait) and (min-width: 600px) {
+  .menu-body .drink-item { min-height: 168px; }
+  .menu-body .drink-item .name { font-size: 18pt; padding: 13px 14px; }
+  .menu-body .drink-item .about { font-size: 1.1em; }
+  .menu-body .drinks { grid-template-columns: 1fr 1fr; }
+  .menu-body .sections { grid-template-columns: 1fr 1fr 1fr; }
+  .menu-body .sections .btn { min-height: 100px; font-size: 16pt; }
+}
+.demo-banner { background: #fcf8e3; color: #8a6d3b; text-align: center; padding: 6px 12px; font-size: .85em;
+               border-bottom: 1px solid #fbeed5; }

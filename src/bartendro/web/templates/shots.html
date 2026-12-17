@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Shots - {{ bot_name }}{% endblock %}
+{% block backdrop %}{% with side = "right" %}{% include "_robot_bg.html" %}{% endwith %}{% endblock %}
+{% block content %}
+<h1>Shots</h1>
+<p>Each shot is {{ amount(shot_size) }}.</p>
+{% if not dispensers %}<p class="empty">No bottles are loaded.</p>{% endif %}
+<div class="drinks">
+  {% for d in dispensers %}
+  <button class="drink-item shot" data-cup-post="/api/shot/{{ d.number }}"
+          {% if opts.use_liquid_level_sensors and d.level.value == "out" %}disabled{% endif %}>
+    <span class="name">{{ d.ingredient.name | guest }}</span>
+    <span class="about">
+      {% if d.ingredient.description %}<span class="desc">{{ d.ingredient.description }}</span>{% endif %}
+      {% if opts.use_liquid_level_sensors and d.level.value != "unknown" %}<span class="level-{{ d.level.value }}">{{ d.level.value }}</span>{% endif %}
+    </span>
+  </button>
+  {% endfor %}
+</div>
+{% endblock %}

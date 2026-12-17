@@ -1,0 +1,33 @@
+{% extends "admin/layout.html" %}
+{% set tab = "options" %}
+{% block title %}Options - {{ bot_name }}{% endblock %}
+{% block admin %}
+<form method="post" action="/admin/options" class="form">
+  {% for key, default in fields %}
+    {% if key in choices %}
+    <label>{{ key | replace("_", " ") }} <select name="{{ key }}">
+      {% for c in choices[key] %}<option {% if opts[key] == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select></label>
+    {% elif default is sameas true or default is sameas false %}
+    <label class="check"><input type="checkbox" name="{{ key }}" {% if opts[key] %}checked{% endif %}> {{ key | replace("_", " ") }}</label>
+    {% else %}
+    <label>{{ key | replace("_", " ") }} <input name="{{ key }}" value="{{ opts[key] }}"
+           {% if default is number %}class="short" inputmode="numeric"{% endif %}></label>
+    {% endif %}
+  {% endfor %}
+  <p class="hint">Sizes are in ml. "metric" shows ml instead of fluid ounces. "show tartness" adds
+    sweeter / tarter buttons to drinks with a sweet or tart ingredient (set under Ingredients);
+    like strength, it goes "strength steps" each way.</p>
+  <p class="hint">Pour mixing: <b>matched</b> starts every pump at once, each at the speed that
+    makes it finish with the longest ingredient (one too small to slow down that far starts a little
+    late instead); <b>pulsed</b> pours the shorter ingredients in bursts (up to "pour pulses")
+    spread over the longest one, so the glass fills in proportion; <b>together</b> starts them late
+    so every pump finishes at the same time; <b>off</b> starts all pumps at once (the original
+    Bartendro: the top of the drink is the longest pour). The timing uses "pump ticks per second",
+    the pumps' speed at full speed. Amounts don't depend on it: each pump stops at its count.</p>
+  <p class="hint">"pump max speed" (128-255) is the fastest a pump runs for drinks and shots: lower
+    it if drinks splash. 255 is full speed (the original Bartendro); pumps stall below about 128.
+    Priming and cleaning always run at full speed.</p>
+  <button class="btn primary">Save</button>
+</form>
+{% endblock %}
