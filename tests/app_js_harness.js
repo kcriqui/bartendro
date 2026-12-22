@@ -38,6 +38,9 @@ for (const step of JSON.parse(process.argv[3])) {
     ws.onmessage({ data: JSON.stringify(step.msg) });
   }
   out.push({ shown: !el("#overlay").hidden, title: el("#overlay-title").textContent,
-             spinner: !el("#overlay-spinner").hidden, close: !el("#overlay-close").hidden });
+             spinner: !el("#overlay-spinner").hidden, close: !el("#overlay-close").hidden,
+             ...(step.msg && step.msg.type === "power" && {
+               tag: !el("#power-tag").hidden && el("#power-tag-text").textContent,
+               box: !el("#power-warning").hidden && el("#power-text").textContent + el("#power-history").textContent }) });
 }
 console.log(JSON.stringify(out));

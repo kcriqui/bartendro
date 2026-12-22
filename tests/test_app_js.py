@@ -178,3 +178,14 @@ def test_the_shutting_down_pop_up_stays_until_the_bot_is_back():
     assert dropped["shown"] and not back["shown"]
     restarting = play(READY, {"msg": {"type": "turning_off", "restart": True}})[-1]
     assert restarting["title"] == "Restarting" and restarting["spinner"]
+
+
+def test_the_low_power_tag_and_box_follow_the_bot():
+    fine = {"msg": {"type": "power", "tag": "", "text": "", "todo": "", "history": ""}}
+    low = {"msg": {"type": "power", "tag": "Low power", "text": "Low now.", "todo": "Check.", "history": ""}}
+    past = {"msg": {"type": "power", "tag": "", "text": "", "todo": "", "history": "Low on 1 of 7."}}
+    pouring, before, during, after = play(POURING[1], fine, low, past)
+    assert before["tag"] is False and before["box"] is False
+    assert during["tag"] == "Low power" and during["box"] == "Low now."
+    assert after["tag"] is False and after["box"] == "Low on 1 of 7."
+    assert pouring["shown"] and after["shown"]  # the pop-up of a pour in progress stays

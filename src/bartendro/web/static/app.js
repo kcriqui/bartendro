@@ -111,8 +111,23 @@ const Bartendro = (() => {
     lastState = s.state;
   }
 
+  // The Pi's voltage or heat changed: the tag at the top of every page, and the box in Admin.
+  function showPower(p) {
+    const tag = $("#power-tag"), box = $("#power-warning");
+    if (tag) {
+      if (p.tag) $("#power-tag-text").textContent = p.tag;
+      tag.hidden = !p.tag;
+    }
+    if (box) {
+      for (const part of ["text", "todo", "history"]) $(`#power-${part}`).textContent = p[part];
+      box.classList.toggle("past", !p.text);
+      box.hidden = !p.text && !p.history;
+    }
+  }
+
   function onEvent(ev) {
     if (ev.type === "status") showStatus(ev);
+    else if (ev.type === "power") showPower(ev);
     else if (ev.type === "pouring") overlay({ title: `Pouring ${ev.name}`, text: amount(ev.ml), spinner: true });
     else if (ev.type === "stage_done") {  // e.g. absinthe poured: rinse the glass, then continue
       overlay({ title: "Your turn", text: ev.instructions || "", manual: ev.before || [], close: true,

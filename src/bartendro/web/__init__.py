@@ -70,7 +70,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        """While the app runs, every event the bot emits goes to every open /ws socket."""
+        """While the app runs, every event from the bot and the power watch goes to every open /ws socket."""
         loop = asyncio.get_running_loop()
 
         def broadcast(event: dict) -> None:
@@ -82,8 +82,12 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
             loop.call_soon_threadsafe(broadcast, event)
 
         bot.subscribe(from_bot)
+        if power is not None:
+            power.on_change = lambda status: from_bot({"type": "power", **status})
         yield
         bot.unsubscribe(from_bot)
+        if power is not None:
+            power.on_change = None
 
     app = FastAPI(title="Bartendro", version=__version__, lifespan=lifespan)
     app.state.site = site

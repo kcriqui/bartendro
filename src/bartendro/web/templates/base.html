@@ -26,6 +26,10 @@
     <a href="/admin" class="{{ 'on' if nav == 'admin' }}">Admin</a>
     {% if sim %}<a href="/sim" target="bartendro-sim" class="sim-link" title="Testing: watch the simulated pumps in a second window">Sim</a>{% endif %}
   </nav>
+  {% if power %}{# the Pi is slowed down (hw/power.py); app.js shows and hides it as that changes #}
+  <a id="power-tag" class="power-tag" href="/admin#power-warning" title="The Pi is slowed down: details in Admin"
+     {% if not power.tag %}hidden{% endif %}>&#9889;<span id="power-tag-text">{{ power.tag }}</span></a>
+  {% endif %}
   <a class="logo" href="/">
     {# a party's own logo is the banner on the home screen (menu.html); this corner is always Bartendro's #}
     <span class="party-name">

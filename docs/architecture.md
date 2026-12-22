@@ -135,8 +135,13 @@ power flags (`vcgencmd get_throttled`; the kernel's `rpi_volt` sensor if there's
 5 s and logs each change to the event log: under-voltage, CPU speed capped, throttled, temperature
 limit, when each starts (with "while pouring" if a pour was running), ends, or happened between two
 reads, and at start anything that already happened since boot. The system journal is in memory and
-lost at reboot; the event log is kept. While any flag is set since the Pi started, every Admin page
-shows a yellow "Power" warning. Not on simulated pumps or the hosted demo.
+lost at reboot; the event log is kept. Since 2026-12-21 every page, guests' too,
+has a "Low power" tag at the top ("Running slow" if it's throttled for another reason) while the Pi is
+slowed down and for a minute after: dips of a few seconds come in runs. It opens the box on the Admin pages:
+what is wrong now or since the Pi started, what to check, and "Low voltage on 2 of the last 7 days",
+read from the event log at start-up because a restart clears the Pi's own flags. Both change live (a
+`power` event on `/ws`); neither stops a pour. Heat alone shows in Admin only. Not on simulated pumps
+or the hosted demo.
 
 **Shut down and Restart (`hw/turn_off.py`, 2026-12-19)** - Admin > Dispensers > Power, on a real Pi
 only: cutting the power while something is being saved can damage the SD card. `Bot.close()` refuses

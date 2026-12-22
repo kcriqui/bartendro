@@ -111,7 +111,7 @@ def main(argv=None) -> int:
             bot.start()
             power = None
             if not simulate:
-                power = PowerWatcher(busy=lambda: bot.status()["busy"])
+                power = PowerWatcher(busy=lambda: bot.status()["busy"], event_log=event_log)
                 if power.start():
                     log.info("watching the Pi's power (under-voltage) flags")
                 else:

@@ -271,6 +271,8 @@ async def ws(websocket: WebSocket, site: SiteDep):
     closed = asyncio.create_task(until_closed(websocket))
     try:
         await websocket.send_json(guest_event({"type": "status", **site.bot.status()}))
+        if site.power and (power := site.power.status()):  # it may have changed while the screen was away
+            await websocket.send_json({"type": "power", **power})
         while not closed.done():
             event = asyncio.create_task(events.get())
             await asyncio.wait({event, closed}, return_when=asyncio.FIRST_COMPLETED)
