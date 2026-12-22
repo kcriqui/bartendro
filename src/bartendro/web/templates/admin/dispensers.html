@@ -84,5 +84,17 @@
   <button class="btn" data-post="/api/check-levels">Check levels</button>
   <button class="btn danger" data-post="/api/reset">Reset</button>
 </div>
+{% if can_turn_off %}
+
+<h3 id="power">Power</h3>
+<p class="hint">Shut down before you switch the power off: cutting it while something is being saved can
+  damage the SD card. To start again after a shut down, switch the power off and on.</p>
+<div class="button-row">
+  <button class="btn danger" data-post="/api/pi/shut-down"
+          data-confirm="Shut Bartendro down? To start it again you switch its power off and on.">Shut down</button>
+  <button class="btn" data-post="/api/pi/restart"
+          data-confirm="Restart Bartendro? It takes a minute or two.">Restart</button>
+</div>
+{% endif %}
 {% endblock %}
 {% block scripts %}<script>Bartendro.pumpCards();</script>{% endblock %}

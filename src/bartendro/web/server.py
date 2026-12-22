@@ -25,6 +25,7 @@ from ..hw.connect import ConnectError, open_driver
 from ..hw.driver import DriverError
 from ..hw.power import Watcher as PowerWatcher
 from ..hw.router import RouterError
+from ..hw.turn_off import on_a_pi, turn_off
 
 log = logging.getLogger("bartendro")
 
@@ -119,7 +120,8 @@ def main(argv=None) -> int:
                              reload_templates=args.dev,
                              access_log=Path(args.access_log) if args.access_log else None,
                              sim_controls=not args.sim_view_only, event_log=event_log, power=power,
-                             system_log=not simulate and journal.available())
+                             system_log=not simulate and journal.available(),
+                             turn_off=turn_off if not simulate and on_a_pi() else None)
             # When a signal stops uvicorn it shuts down, then sends itself the same signal again.
             # Left at its default, SIGTERM would end us right there, before the pumps are looked
             # after and the hardware is closed.

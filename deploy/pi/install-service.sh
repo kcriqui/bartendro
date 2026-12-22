@@ -13,12 +13,13 @@
 set -euo pipefail
 
 UNIT=/etc/systemd/system/bartendro-web.service
+SUDOERS=/etc/sudoers.d/bartendro-web  # no dot in the name: sudo skips files with one
 
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo $0)" >&2; exit 1; }
 
 if [ "${1:-}" = "--remove" ]; then
     systemctl disable --now bartendro-web.service 2>/dev/null || true
-    rm -f "$UNIT"
+    rm -f "$UNIT" "$SUDOERS"
     systemctl daemon-reload
     echo "bartendro-web service removed"
     exit 0
@@ -58,6 +59,19 @@ TimeoutStopSec=30
 [Install]
 WantedBy=multi-user.target
 EOF
+
+# Admin > Dispensers > Power: the app may run these two commands as root, word for word (they must
+# match src/bartendro/hw/turn_off.py), and nothing else. Checked before it goes in: a broken file
+# there would stop sudo working at all.
+RULE=$(mktemp)
+trap 'rm -f "$RULE"' EXIT
+echo "$RUN_AS ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot" > "$RULE"
+if visudo -cqf "$RULE"; then
+    install -o root -g root -m 0440 "$RULE" "$SUDOERS"
+else
+    echo "warning: no sudo rule for $RUN_AS: Shut down and Restart in Admin may not work" >&2
+fi
+
 systemctl daemon-reload
 systemctl enable bartendro-web.service >/dev/null
 systemctl restart bartendro-web.service

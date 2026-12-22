@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -42,7 +43,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                banner: str = "", allow_uploads: bool = True, reload_templates: bool = False,
                access_log: Path | None = None, sim_controls: bool = True,
                event_log: Path | None = None, power: PowerWatcher | None = None,
-               system_log: bool = False) -> FastAPI:
+               system_log: bool = False, turn_off: Callable[[bool], None] | None = None) -> FastAPI:
     """`uploads`: folder for party logos (default: "uploads" next to the database).
     `banner`: a line shown on every page (the hosted demo bot: "simulated pumps").
     `allow_uploads=False`: no logo uploads (a copy that's open to the internet).
@@ -52,7 +53,9 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
     scripts/check_demo_log.py reads it to spot trouble). Rotated at 5 MB, 5 old files kept.
     `event_log`: the bot's event log (shown on the admin Log page; default: next to the database).
     `sim_controls=False`: the /sim page (simulated pumps only) can watch but not jam pumps or
-    change levels (the public demo, where visitors share one bot)."""
+    change levels (the public demo, where visitors share one bot).
+    `turn_off(restart)`: shuts the Pi down or restarts it (hw/turn_off.py). Left out, Admin has no
+    buttons for it and the API refuses: every simulated copy, the public demo above all."""
     def beside_database(name: str) -> Path:
         return Path(bot.sessions.kw["bind"].url.database).resolve().parent / name
 
@@ -63,7 +66,7 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
         event_log = beside_database(eventlog.FILE_NAME)
     site = Site(bot, bot_name, uploads, event_log, banner=banner, allow_uploads=allow_uploads,
                 reload_templates=reload_templates, sim_controls=sim_controls, power=power,
-                system_log=system_log, record=access_logger(access_log))
+                system_log=system_log, record=access_logger(access_log), turn_off=turn_off)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

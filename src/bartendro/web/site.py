@@ -20,6 +20,7 @@ import logging
 import logging.handlers
 import threading
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -218,7 +219,8 @@ class Site:
 
     def __init__(self, bot: Bot, bot_name: str, uploads: Path, event_log: Path, banner: str = "",
                  allow_uploads: bool = True, reload_templates: bool = False, sim_controls: bool = True,
-                 power: PowerWatcher | None = None, system_log: bool = False, record=None):
+                 power: PowerWatcher | None = None, system_log: bool = False, record=None,
+                 turn_off: Callable[[bool], None] | None = None):
         self.bot = bot
         self.sessions = bot.sessions
         self.sim = getattr(bot.driver, "sim", None)  # the SimBus when the pumps are simulated
@@ -232,6 +234,7 @@ class Site:
         self.sim_controls = sim_controls
         self.power = power
         self.system_log = system_log
+        self.turn_off = turn_off  # turn_off(restart) shuts the Pi down; None: not offered here
         self.record = record
         self.clients: set[asyncio.Queue] = set()  # one queue of events per open /ws socket
         self.templates = Jinja2Templates(directory=HERE / "templates")
@@ -259,6 +262,7 @@ class Site:
                 "status": guest_event(self.bot.status()), "opts": opts, "amount": amount,
                 "version": __version__, "build": self.build, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": self.banner, "allow_uploads": self.allow_uploads, "sim": self.sim is not None,
+                "can_turn_off": self.turn_off is not None,
                 "power": self.power.status() if self.power else None, **ctx})
         # Without this the browser's Back button shows its saved copy of a page, with the menu or a
         # drink's amounts as they were then: the bottles or the recipe may have changed since.

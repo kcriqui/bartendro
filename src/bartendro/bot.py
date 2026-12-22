@@ -361,6 +361,20 @@ class Bot:
         self._cancelled = cancel
         self._go_on.set()
 
+    def close(self, event: dict) -> None:
+        """The computer is about to be shut down: refuse if a pump is in use (BusyError), else
+        start nothing new from now on and send every screen `event`."""
+        if self._closing or not self._lock.acquire(timeout=LOCK_WAIT):
+            raise BusyError("Bartendro is busy - try again when it has finished")
+        self._closing = True
+        self._lock.release()
+        self._emit(event)
+
+    def reopen(self) -> None:
+        """It isn't being shut down after all: carry on, and have the screens show the status again."""
+        self._closing = False
+        self._emit({"type": "status", **self.status()})
+
     def shutdown(self, wait: float = SHUTDOWN_WAIT) -> bool:
         """The service is stopping. Nothing new starts; a pour in progress gets `wait` s to end
         (and be logged); then every motor is told to stop. False if it was still busy: those

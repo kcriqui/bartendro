@@ -169,3 +169,12 @@ def test_a_browser_that_refuses_storage_still_shows_this_page():
                       storage=False, press=99)
     assert page["kept"] is None and page["pressed"] is None
     assert page["rows"] == [["/admin (this page)", "", "45 ms", "130 ms"]]
+
+
+def test_the_shutting_down_pop_up_stays_until_the_bot_is_back():
+    off = {"msg": {"type": "turning_off", "restart": False}}
+    *_, shown, dropped, back = play(READY, off, "drop", READY)
+    assert shown["shown"] and shown["title"] == "Shutting down" and not shown["close"] and not shown["spinner"]
+    assert dropped["shown"] and not back["shown"]
+    restarting = play(READY, {"msg": {"type": "turning_off", "restart": True}})[-1]
+    assert restarting["title"] == "Restarting" and restarting["spinner"]

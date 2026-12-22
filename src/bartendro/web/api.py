@@ -9,8 +9,9 @@ work goes on in the background; the screens follow it through /ws.
 from __future__ import annotations
 
 import asyncio
+import logging
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -18,7 +19,9 @@ from ..bot import CantPourError
 from ..db import recipes
 from ..db.menu import display_name, resolve_line, scale_recipe, strength_of
 from ..db.models import Dispenser, Drink, Ingredient, RecipeItem
+from ..hw.turn_off import TurnOffError
 from .site import (
+    Site,
     SiteDep,
     drink_plan,
     drinks_using,
@@ -28,6 +31,7 @@ from .site import (
     until_closed,
 )
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -221,6 +225,37 @@ def api_run_all(req: RunRequest, site: SiteDep):
 def api_clean(req: CleanRequest, site: SiteDep):
     site.bot.clean(req.which, background=True)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ the Pi's power
+
+def _turn_off(site: Site, restart: bool) -> dict:
+    """Every screen is told first: once the Pi has agreed there may be no time left to."""
+    if site.turn_off is None:
+        raise HTTPException(404, "not on this copy")
+    site.bot.close({"type": "turning_off", "restart": restart})
+    what = "restart" if restart else "shut down"
+    log.info("Admin: asked the Pi to %s", what)
+    try:
+        site.turn_off(restart)
+    except TurnOffError as e:
+        log.error("the Pi didn't %s: %s", what, e)
+        site.bot.reopen()
+        raise HTTPException(500, f"The Pi didn't {what}: {e}") from e
+    except BaseException:
+        site.bot.reopen()
+        raise
+    return {"ok": True}
+
+
+@router.post("/api/pi/shut-down", status_code=202)
+def api_shut_down(site: SiteDep):
+    return _turn_off(site, restart=False)
+
+
+@router.post("/api/pi/restart", status_code=202)
+def api_restart(site: SiteDep):
+    return _turn_off(site, restart=True)
 
 
 # ---------------------------------------------------------------- the socket

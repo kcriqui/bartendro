@@ -138,6 +138,15 @@ reads, and at start anything that already happened since boot. The system journa
 lost at reboot; the event log is kept. While any flag is set since the Pi started, every Admin page
 shows a yellow "Power" warning. Not on simulated pumps or the hosted demo.
 
+**Shut down and Restart (`hw/turn_off.py`, 2026-12-19)** - Admin > Dispensers > Power, on a real Pi
+only: cutting the power while something is being saved can damage the SD card. `Bot.close()` refuses
+while a pump is in use, then lets nothing new start; every open screen gets a `turning_off` event (a
+pop-up with no button, closed by the status sent when the bot is back); then `sudo systemctl
+poweroff` or `reboot`, and systemd stops the app as usual. If the Pi refuses, the bot carries on.
+`install-service.sh` adds a sudo rule for exactly those two commands. Simulated copies and the
+hosted demo never get the buttons, and their API answers 404. Like the rest of Admin there is no
+login: anyone on the bot's Wi-Fi can press them.
+
 **System log (`journal.py`, 2026-12-15)** - Admin > Log > "the Pi's system log" shows the Pi's
 journal (`journalctl`) without a laptop: pick a boot (this one, the previous one...), all lines or
 warnings and errors only, the last 500 lines newest first with the time since start-up (the clock

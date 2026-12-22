@@ -30,7 +30,7 @@ const Bartendro = (() => {
   }
 
   let onOverlayClose = null;
-  let overlayBusy = false;  // the pop-up up now is a spinner with no button: only an event closes it
+  let overlayBusy = false;  // the pop-up up now has no button: only an event closes it
   function overlay({ title, text = "", manual = [], spinner = false, bad = false, reset = false, close = false,
                      autoHide = 0, go = null, goLabel = "Pour", bigGo = false, onClose = null }) {
     onOverlayClose = onClose;
@@ -118,6 +118,14 @@ const Bartendro = (() => {
       overlay({ title: "Your turn", text: ev.instructions || "", manual: ev.before || [], close: true,
                 go: () => post("/api/continue").catch((err) => toast(err.message)),
                 goLabel: "Continue", onClose: () => post("/api/cancel-pour").catch(() => {}) });
+    }
+    else if (ev.type === "turning_off") {
+      overlay(ev.restart
+        ? { title: "Restarting", text: "Back in a minute or two. If this screen doesn't come back by itself, " +
+                                       "check that it's still on Bartendro's Wi-Fi.", spinner: true }
+        : { title: "Shutting down", text: "Wait 30 seconds, then switch the power off. " +
+                                          "(The green light on the Pi has stopped blinking by then.)" });
+      overlayBusy = true;  // nothing to press; the status sent when the bot is back closes it
     }
     else if (ev.type === "cancelled") overlay({ title: "Cancelled", text: `${ev.name} was not finished.`,
                                                close: true, autoHide: 4000 });
