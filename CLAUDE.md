@@ -25,6 +25,8 @@ partyrobotics. **Work on branch `modernize`.**
 Private (`.claude/memory/`, not on GitHub):
 - [Status & next steps](.claude/memory/status.md) - current work, what's next, backlog
 - [Decisions](.claude/memory/decisions.md) - personal / operational decisions and why, what's in public history
+- [At David's](.claude/memory/at-davids.md) - the 15-pump bot: its Wi-Fi, getting to it, checks without Claude
+- [Gotchas](.claude/memory/gotchas.md) - calibration, test pours, working on the bot from the laptop
 - [Operations](.claude/memory/operations.md) - working with Kevin, reaching the Pis, 15 simulated pumps on the Pi, checking a change on this PC, NAS access, the hosted demo, redeploying
 - [Demo logs](.claude/memory/demo-logs.md) - what the demo's access logs have shown
 - [Bring-up log](.claude/memory/bring-up-log.md) - first real-hardware work from 2026-12-11: pump tests, router, RTC, hotspot, Pi 3B+ on Trixie
