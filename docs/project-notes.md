@@ -51,7 +51,10 @@ partyrobotics/bartendro#77, commits e9ef45f/d7578c6):
 - **Those pins match only the first board (February 2013: jacks on PD3 and PD4).** The June 2013 schematic, the one in
   `hardware/`, has the three jacks on PD3, PD5 and PD7: the same pins as ports 0-2 of the 15-port firmware. So that
   board needs a `router-*.hex` image; with `mini-router.hex` only one jack (J2, as port 1) would work.
-  (From the schematics, 2026-12-30; not tried on a board.)
+  (From the schematic and the board file, 2026-12-30; not tried on a board.)
+- **An empty jack can give one stray `00` byte** with routers built from the August 2013 source or later: its input floats, and
+  this code passes its level on. `discover` logs "short reply, retrying" and takes 0.5 s longer; nothing else. The June 2013 image
+  didn't do it on the same router (seen 2026-12-30).
 - Echo: the router copies current pin levels on any pin change ("always echo"). The mini-router
   compares against a cached level per pin (pcint16/19/20) that only updates while that port is
   selected, so it can go stale -> missed edge -> inverted/garbled bytes.

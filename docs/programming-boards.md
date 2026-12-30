@@ -131,17 +131,18 @@ unchanged.
 
 ## 5. Program a dispenser
 
-1. **Choose the image.** It must match the board's version, which is wired into the board (three jumper pads: leave
-   them alone).
+1. **Choose the image.** It must match the code that three jumper pads on the board give to the firmware (leave them alone).
+   **This code isn't the version in the board's name:** V3 boards are strapped as 3 or 4 depending on which RGB LED
+   part is fitted, because the two parts have green and blue the other way round.
 
-   | Board version | Image in `firmware/prebuilt/` |
+   | Board code | Image in `firmware/prebuilt/` |
    |---|---|
    | 4 | `dispenser-20210519.hex` (newest) or `dispenser-2016-10-11.hex` |
-   | 3 | `dispenser-rev3.hex` |
+   | 3 | `dispenser-20210519.hex` (accepts code 3 too, and swaps green and blue to suit) or `dispenser-rev3.hex` |
    | 2 | `dispenser-v2-from-board.hex` or `dispenser-v2-20130624.hex` (neither tested) |
 
-   If you don't know the version, try a version 4 image. LEDs that turn **solid white** at power-on mean the image
-   doesn't match. Don't try the version 2 images to find out: they don't check the board, and version 3 and 4 boards
+   If you don't know the code, try `dispenser-20210519.hex`. LEDs that turn **solid white** at power-on mean the image
+   doesn't match. Don't try the version 2 images to find out: they don't check the board, and boards with code 3 or 4
    use other pins.
 
 2. **Choose an ID**, `01` to `FE` in hexadecimal. **No two dispensers in a bot may have the same one.** `00` and `FF`
@@ -183,7 +184,7 @@ At power-on a dispenser flashes quickly, then its LEDs say how it's doing:
 |---|---|
 | Solid blue | Good: it has an ID and is waiting for the Pi |
 | Solid red | No valid ID, or the ID was not accepted |
-| Solid white | The firmware doesn't match the board version |
+| Solid white | The firmware doesn't match the board's code |
 | Nothing | No power, or no firmware |
 
 **With a router and Pi** (stop the web app first, [pi-setup.md](pi-setup.md)): `bartendro-hw discover` should list the
@@ -246,5 +247,20 @@ renamed to `router.hex` and `dispenser.hex`. Steps 2 and 6 above still apply.
 
 ## Building the firmware yourself
 
-Needs `gcc-avr`, `avr-libc` and `make`. For example, `make -C firmware/router router.hex`. The
-Makefiles' `program` targets differ: the router's expects an AVRISP mkII and doesn't set fuses.
+Needs `gcc-avr`, `avr-libc` and `make` (`sudo apt install gcc-avr avr-libc`). To build without touching a board, name the file:
+
+```bash
+make -C firmware/common clean && make -C firmware/router clean router.hex
+```
+
+The same with `dispenser` and `dispenser.hex`.
+
+- **Plain `make` also programs a connected board** (the `program` target comes first), and the makefiles expect different
+  programmers. The router's doesn't set fuses.
+- The makefiles don't notice changes to `.h` files: clean first, in `firmware/common` too.
+- The dispenser source runs on boards with code 3 or 4, like `dispenser-20210519.hex`: it includes the change from upstream's
+  branch `dynamic-blue-green-swap` (commit `4bd78bd`, 2021-05-19).
+- Checked in December 2026 with avr-gcc 7.3. The dispenser build runs on a V3 board with code 4 (LEDs, communication and pump); the router build runs on a 15-port router (0 of 330 exchanges failed, resets and LED clock right). The router comes out the same size as `router-20210519.hex`
+  (912 bytes), and does the same, with small differences in how the compiler arranged it. The dispenser is 10,004
+  bytes against 10,132: same texts and board check, but arranged differently throughout.
+- Memory: the dispenser uses 794 of the chip's 1,024 bytes of RAM before the stack, so RAM is tighter than program space.
