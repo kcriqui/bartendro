@@ -2,6 +2,7 @@
 {% block title %}Shots - {{ bot_name }}{% endblock %}
 {% block backdrop %}{% with side = "right" %}{% include "_robot_bg.html" %}{% endwith %}{% endblock %}
 {% block content %}
+<span data-follows-pumps hidden></span>
 <h1>Shots</h1>
 <p>Each shot is {{ amount(shot_size) }}.</p>
 {% if not dispensers %}<p class="empty">No bottles are loaded.</p>{% endif %}

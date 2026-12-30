@@ -11,13 +11,14 @@ function el(id) {
   }
   return els[id];
 }
+let reloads = 0;
 const sockets = [];
 const timers = [];
 global.window = { BARTENDRO: { status: { state: "ready", message: "", pouring: null }, metric: true },
                   matchMedia: () => ({ matches: false }), addEventListener() {} };
 global.document = { querySelector: (s) => el(s), querySelectorAll: () => [], addEventListener() {},
                     createElement: () => el("tmp" + Math.random()) };
-global.location = { protocol: "http:", host: "bot" };
+global.location = { protocol: "http:", host: "bot", reload() { reloads++; } };
 global.WebSocket = class { constructor() { sockets.push(this); } };
 global.fetch = async () => ({ ok: true, json: async () => ({}) });
 global.confirm = () => true;
@@ -39,6 +40,7 @@ for (const step of JSON.parse(process.argv[3])) {
   }
   out.push({ shown: !el("#overlay").hidden, title: el("#overlay-title").textContent,
              spinner: !el("#overlay-spinner").hidden, close: !el("#overlay-close").hidden,
+             ...(reloads && { reloads }),
              ...(step.msg && step.msg.type === "power" && {
                tag: !el("#power-tag").hidden && el("#power-tag-text").textContent,
                box: !el("#power-warning").hidden && el("#power-text").textContent + el("#power-history").textContent }) });

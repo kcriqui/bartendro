@@ -187,10 +187,12 @@ class Bot:
         self.driver = driver
         self.sessions = sessions
         self.changes = Changes(sessions)  # tells the web app when to read its drink lists again
-        # How many dispensers this bot has ([hardware] dispensers in its config). Pumps are
-        # numbered in the order they are found, so one that isn't found shifts every pump after
-        # it to the next bottle: with a number to check against, the bot refuses to pour instead.
+        # How many dispensers this bot has ([hardware] dispensers in its config). With a pump on
+        # every router port, one that doesn't answer is left out and the rest carry on (`missing`).
+        # With fewer pumps than ports nothing says which one is missing: they are numbered in the
+        # order found, every pump after it would get the next bottle, so the bot refuses to pour.
         self.expected_dispensers = expected_dispensers
+        self._left_out: list[int] = []  # the missing pumps already looked for twice
         self.state = State.STARTING
         self.message = ""
         self.current: Plan | None = None  # what's being poured
@@ -210,12 +212,34 @@ class Bot:
 
     @property
     def dispenser_count(self) -> int:
-        return self.driver.count()
+        """How many pumps the bot has, counting the ones that don't answer (`missing`)."""
+        return self.driver.ports if self.driver.by_port else self.driver.count()
+
+    @property
+    def pumps(self) -> list[int]:
+        """The numbers of the pumps that answer: the only ones to pour from."""
+        return [i + 1 for i in self.driver.indexes()]
+
+    @property
+    def missing(self) -> list[int]:
+        """The numbers of the pumps that don't answer; the bot carries on without them."""
+        return [i + 1 for i in self.driver.missing()]
+
+    def missing_text(self) -> str:
+        """What Admin says about the missing pumps ("" if none)."""
+        missing = self.missing
+        if not missing:
+            return ""
+        many = len(missing) > 1
+        text = (f"{'Pumps' if many else 'Pump'} {_pump_list(self.driver.missing())} "
+                f"{'are' if many else 'is'} not answering. Bartendro carries on without "
+                f"{'them' if many else 'it'}: drinks only {'they' if many else 'it'} can pour are off the menu.")
+        return text + self._same_ids() + (" Check the cable or swap the dispenser, then press Reset.")
 
     def status(self) -> dict:
         plan = self.current  # read once: the pour's thread clears it when the pour ends
         return {"state": self.state.value, "message": self.message,
-                "busy": self._lock.locked(), "dispensers": self.dispenser_count,
+                "busy": self._lock.locked(), "dispensers": len(self.pumps), "missing": self.missing,
                 "pouring": plan.name if plan else None}
 
     def subscribe(self, fn) -> None:
@@ -263,7 +287,7 @@ class Bot:
             if drink is None:
                 raise CantPourError(f"no drink #{drink_id}")
             opts = options.get_all(s)
-            have = stock(s, self.dispenser_count, opts["use_liquid_level_sensors"])
+            have = stock(s, self.pumps, opts["use_liquid_level_sensors"])
             return plan_pour(drink, have, opts, size_ml, strength, tartness)
 
     def make_drink(self, drink_id: int, size_ml: float | None = None, strength: int = 0,
@@ -310,7 +334,7 @@ class Bot:
         with self.sessions() as s:
             if every:
                 numbers = [d.number for d in s.scalars(select(Dispenser).where(
-                    Dispenser.ingredient_id.is_not(None), Dispenser.number <= self.dispenser_count))]
+                    Dispenser.ingredient_id.is_not(None), Dispenser.number.in_(self.pumps)))]
             for n in numbers:
                 self._dispenser(s, n)
         if reverse:
@@ -329,7 +353,7 @@ class Bot:
 
     def versions(self) -> dict[int, int]:
         """{dispenser number: firmware version}."""
-        return {i + 1: getattr(d, "version", 3) for i, d in enumerate(getattr(self.driver, "dispensers", []))}
+        return {d.index + 1: d.version for d in self.driver.dispensers}
 
     def reverses(self, number: int) -> bool:
         """Whether pump #number can run backwards (firmware 3+: the old app offered it only there)."""
@@ -340,18 +364,18 @@ class Bot:
         left and right only mean something on a 15-pump bot."""
         if which not in ("all", "left", "right"):
             raise CantPourError("clean: all, left or right")
-        n = self.dispenser_count
-        if n == 15 and which != "all":
-            pumps = CLEAN_LEFT if which == "left" else CLEAN_RIGHT
-        else:
-            pumps = list(range(n))
+        pumps = self.driver.indexes()
+        if self.dispenser_count == 15 and which != "all":
+            bank = CLEAN_LEFT if which == "left" else CLEAN_RIGHT
+            pumps = [i for i in bank if i in pumps]
+        if not pumps:
+            raise CantPourError("none of those pumps is answering")
         self._run(self._clean, which, pumps, background=background, allow_broken=True)
 
     def clean_pump(self, number: int, background: bool = False) -> None:
         """Clean one pump (#1-#N) the same way: 10 s forward. Not in the old UI - Kevin cleans
         one pump at a time."""
-        if not 1 <= number <= self.dispenser_count:
-            raise CantPourError(f"no dispenser #{number}")
+        self._check_answers(number)
         self._run(self._clean, f"#{number}", [number - 1], background=background, allow_broken=True)
 
     def continue_pour(self, cancel: bool = False) -> None:
@@ -389,7 +413,7 @@ class Bot:
                         self.message or self.state.value)
             return False
         self._cancel_led_timer()
-        for i in range(self.dispenser_count):
+        for i in self.driver.indexes():
             try:
                 self.driver.stop(i)
             except Exception:
@@ -438,9 +462,14 @@ class Bot:
         self._fault = (state, message)
         self._set_state(state, message)
 
+    def _check_answers(self, number: int) -> None:
+        if number in self.missing:
+            raise CantPourError(f"pump #{number} isn't answering")
+        if number not in self.pumps:
+            raise CantPourError(f"no dispenser #{number} (found {len(self.pumps)})")
+
     def _dispenser(self, s: Session, number: int) -> Dispenser:
-        if not 1 <= number <= self.dispenser_count:
-            raise CantPourError(f"no dispenser #{number} (found {self.dispenser_count})")
+        self._check_answers(number)
         d = s.get(Dispenser, number)
         if d is None:
             d = Dispenser(number=number)
@@ -553,7 +582,7 @@ class Bot:
         # a pump on a count (wait for it: stopping it would leave it stuck), or one running
         # with no count at all (old-style cleaning), which nothing else would ever stop.
         self._check_pumps(wait=START_WAIT)
-        for i in range(self.dispenser_count):
+        for i in self.driver.indexes():
             self.driver.stop(i)
         self._fault = None
         self._check()
@@ -563,13 +592,18 @@ class Bot:
         part-way through a pour? If not, ERROR (no pours) with what to do about it, rather than
         drinks from the wrong bottles or in the wrong amounts. `wait`: s to give pumps that say
         they are dispensing (only at start-up can they really be)."""
-        expected = self.expected_dispensers
-        if expected is not None and self.dispenser_count != expected:
-            log.warning("found %d dispensers, not %d: looking once more", self.dispenser_count, expected)
-            self.driver.discover()  # an id reply may have been lost
-            if self.dispenser_count != expected:
+        expected, driver = self.expected_dispensers, self.driver
+        driver.number_by_port(expected == driver.ports)
+        # not again for a pump that is already known to be missing: on a slow (1 MHz) router it takes 17 s
+        if expected is not None and driver.count() != expected and not (self.missing and self.missing == self._left_out):
+            log.warning("found %d dispensers, not %d: looking once more", driver.count(), expected)
+            driver.discover()  # an id reply may have been lost
+            if not driver.count() or (not driver.by_port and driver.count() != expected):
                 raise DriverError(self._wrong_count(expected))
-        stuck = self.driver.stuck() if hasattr(self.driver, "stuck") else []
+        self._left_out = self.missing
+        if self.missing:
+            log.warning("%s", self.missing_text())
+        stuck = driver.stuck()
         if stuck and wait:
             log.warning("pump %s is on a count at start-up: waiting up to %d s for it", _pump_list(stuck), wait)
             stuck = self.driver.wait_finished(stuck, time.monotonic() + wait)
@@ -580,20 +614,21 @@ class Bot:
 
     def _wrong_count(self, expected: int) -> str:
         """The ERROR message for a bot that found more or fewer pumps than its config says."""
-        found = self.dispenser_count
-        msg = f"found {found} of {expected} pumps"
+        found = self.driver.count()
+        msg = f"found {found} of {expected} pumps."
+        if not found:
+            return msg + " Check the 24 V power and the dispenser cables, then press Reset"
         if found > expected:
-            return msg + ". Not pouring: set [hardware] dispensers in the bot's config to the real number"
-        router_ports = getattr(self.driver, "ports", 0)
-        answered = {d.port for d in getattr(self.driver, "dispensers", [])}
-        silent = sorted(set(range(router_ports)) - answered)
-        if router_ports == expected and silent:
-            # every router port has a pump on this bot: port n is pump #n+1
-            msg += f": no answer from pump {_pump_list(silent)}"
-        for dup, ports in getattr(self.driver, "id_conflicts", []):
-            msg += f"; the pumps on router ports {', '.join(map(str, ports))} have the same id ({dup})"
-        return msg + (". Not pouring: the pumps after a missing one would pour from the wrong bottles. "
+            return msg + " Not pouring: set [hardware] dispensers in the bot's config to the real number"
+        return msg + self._same_ids() + (" Not pouring: the pumps after a missing one would pour from the wrong bottles. "
                       "Check the dispenser cables, then press Reset")
+
+    def _same_ids(self) -> str:
+        """Which pumps were left out because they have the same id ("" if none)."""
+        def pumps(ports: list[int]) -> str:
+            return _pump_list(ports) if self.driver.by_port else f"on router ports {', '.join(map(str, ports))}"
+        return "".join(f" Pumps {pumps(ports)} have the same id ({dup}): one of them needs its own."
+                       for dup, ports in self.driver.id_conflicts)
 
     def _safe_led_idle(self) -> None:
         try:
@@ -696,7 +731,7 @@ class Bot:
             if options.get(s, "use_liquid_level_sensors"):
                 worst = self._read_levels(s)
             s.commit()
-            can_make = makeable_drinks(s, dispenser_count=self.dispenser_count)
+            can_make = makeable_drinks(s, self.pumps)
         if not can_make:
             state, message = State.HARD_OUT, "nothing on the menu can be made"
         elif worst is Level.OUT:
@@ -714,7 +749,7 @@ class Bot:
             raise DriverError("failed to update liquid levels")
         time.sleep(0.01)
         worst = Level.OK
-        for i in range(self.dispenser_count):
+        for i in self.driver.indexes():
             level = self.driver.get_liquid_level(i)
             if level < 0:
                 raise DriverError(f"failed to read the liquid level of dispenser #{i + 1}")

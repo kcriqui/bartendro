@@ -113,10 +113,18 @@ sudo cp docs/bartendro.example.toml /etc/bartendro/bartendro.toml   # then edit:
 .venv/bin/bartendro-db upgrade          # creates /var/lib/bartendro/bartendro.db
 ```
 
-Set `dispensers` in the config to the number of pumps the bot has. Pumps are numbered in the
-order they are found, so if one doesn't answer (a loose cable), every pump after it would pour
-from the next bottle along; with `dispensers` set the bot says which pump is missing and refuses
-to pour until a Reset finds them all.
+Set `dispensers` in the config to the number of pumps the bot has. What happens when one doesn't
+answer (a loose cable, a broken board) depends on the router:
+
+- **A pump on every jack** (`dispensers` = `ports`): pumps are numbered by jack. The bot carries on
+  without the missing one: the others keep their numbers and bottles, drinks only it can pour are
+  off the menu, and a "Pump #5 out" tag links to the details in Admin. Fix or swap it, press Reset.
+- **Jacks left empty** (`dispensers` smaller than `ports`): pumps are numbered in the order they are
+  found, and nothing says which one is missing. Every pump after it would pour from the next bottle
+  along, so the bot refuses to pour until a Reset finds them all.
+
+If a pump fails while pouring, the bot stops with an error. Press Reset: it looks for the pumps
+again and carries on without the broken one. If a broken pump still answers, unplug it first.
 
 Back the database up with `.venv/bin/bartendro-db backup /some/where/bartendro.db`, also while the
 bot is running. Don't copy the file itself: its last changes may still be in `bartendro.db-wal`.

@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +11,9 @@ from bartendro import bot as bot_mod
 from bartendro.bot import Bot, BusyError, CantPourError, State
 from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
+from bartendro.db.menu import makeable_drinks
 from bartendro.db.models import Dispenser, Drink, Ingredient, PourLog, RecipeItem
+from bartendro.hw import driver as driver_mod
 from bartendro.hw import protocol as p
 from bartendro.hw.driver import TICKS_PER_ML, Driver
 from bartendro.hw.simulator import SimBus, SimDispenser
@@ -53,7 +56,7 @@ def drink_id(sessions, name):
 def test_starts_ready(sessions):
     b, _ = make_bot(sessions)
     assert b.state is State.READY
-    assert b.status() == {"state": "ready", "message": "", "busy": False, "dispensers": 15, "pouring": None}
+    assert b.status() == {"state": "ready", "message": "", "busy": False, "dispensers": 15, "missing": [], "pouring": None}
 
 
 def test_make_drink(sessions):
@@ -422,36 +425,130 @@ def test_v2_pumps_dont_run_backwards(sessions):
     assert reversed_ == [0]
 
 
-def test_a_missing_pump_means_no_pours_instead_of_wrong_bottles(sessions):
-    # Pumps are numbered in the order found: without #3, the Baileys drinks would get #4's bottle.
-    b, bus = make_bot(sessions)
-    b.expected_dispensers = 15
-    unplugged = bus.ports.pop(2)
-    b.reset()
-    assert b.state is State.ERROR and b.dispenser_count == 14
-    assert "found 14 of 15 pumps: no answer from pump #3" in b.message and "Reset" in b.message
-    with pytest.raises(CantPourError, match="reset"):
-        b.make_drink(drink_id(sessions, "Black Russian"))
-    assert sum(x.poured_ticks for x in bus.ports.values()) == 0
-    bus.ports[2] = unplugged
-    b.reset()
-    assert b.state is State.READY and b.dispenser_count == 15
-
-
-def test_a_missing_pump_at_start_up_and_no_check_without_a_number(sessions):
-    bus = SimBus.with_dispensers(14)
+def make_15_pump_bot(sessions, bus):
+    """A bot whose config says it has a pump on every router port."""
     driver = Driver(bus.serial, bus.router)
     driver.discover()
     b = Bot(driver, sessions, expected_dispensers=15)
     b.start()
-    assert b.state is State.ERROR and "found 14 of 15 pumps: no answer from pump #15" in b.message
+    return b
+
+
+def test_a_missing_pump_is_left_out_and_the_others_keep_their_bottles(sessions):
+    # A broken pump mustn't end the party, nor give #4's bottle to the drinks with #3's.
+    bus = SimBus.with_dispensers(15)
+    pump3 = bus.ports.pop(2)
+    b = make_15_pump_bot(sessions, bus)
+    assert b.state is State.READY
+    assert b.missing == [3] and b.pumps == [n for n in range(1, 16) if n != 3] and b.dispenser_count == 15
+    assert b.status()["missing"] == [3] and b.status()["dispensers"] == 14
+    assert "Pump #3 is not answering" in b.missing_text()
+
+    plan = b.make_drink(drink_id(sessions, "Black Russian"))  # Vodka + Kahlua: #1 and #2
+    assert {port + 1 for port, x in bus.ports.items() if x.poured_ticks} == set(plan.pumps) == {1, 2}
+    b.shot(15, 30)  # after the gap: still the pump on the last port
+    assert bus.ports[14].poured_ticks == int(30 * TICKS_PER_ML) and b.state is State.READY
+
+    with sessions() as s:  # whatever needs #3 is off the menu, and asking for it anyway is refused
+        off = {d.name for d in makeable_drinks(s)} - {d.name for d in makeable_drinks(s, b.pumps)}
+    assert off
+    with pytest.raises(CantPourError):
+        b.make_drink(drink_id(sessions, min(off)))
+    for action in (b.shot, b.test_dispense, b.clean_pump, lambda n: b.run_pump(n, 100)):
+        with pytest.raises(CantPourError, match="pump #3 isn't answering"):
+            action(3)
+
+    bus.ports[2] = pump3
+    b.reset()
+    assert b.state is State.READY and b.missing == [] and b.missing_text() == ""
+
+
+def test_cleaning_priming_and_levels_skip_a_missing_pump(sessions, monkeypatch):
+    bus = SimBus.with_dispensers(15)
+    del bus.ports[4]
+    b = make_15_pump_bot(sessions, bus)
+    cleaned, primed = [], []
+    monkeypatch.setattr(b.driver, "measure_speeds", lambda pumps: cleaned.append(pumps) or {})
+    monkeypatch.setattr(b.driver, "dispense_time", lambda i, ms: primed.append(i) or True)
+    for which in ("all", "left", "right"):
+        b.clean(which)
+    assert cleaned == [[i for i in range(15) if i != 4], [5, 6, 7, 8, 9, 10], [0, 1, 2, 3, 11, 12, 13, 14]]
+    b.run_pumps(None, 10)
+    assert primed == [i for i in range(15) if i != 4]
+    with sessions() as s:
+        options.set(s, "use_liquid_level_sensors", True)
+        s.commit()
+    b.check_levels()
+    assert b.state is not State.ERROR
+    assert b.shutdown()
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_a_pump_that_dies_while_pouring_is_left_out_after_a_reset(sessions, monkeypatch, started):
+    # It used to say "Pouring..." for two minutes, until the pour's time ran out.
+    monkeypatch.setattr(driver_mod, "STATUS_SILENCE_GIVE_UP", 0.3)
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    bus = SimBus.with_dispensers(15)
+    b = make_15_pump_bot(sessions, bus)
+    if started:  # it dies once its burst has begun
+        real = b.driver.dispense_ticks
+
+        def dies(i, *args):
+            ok = real(i, *args)
+            if i == 1:
+                del bus.ports[1]
+            return ok
+        monkeypatch.setattr(b.driver, "dispense_ticks", dies)
+    else:
+        del bus.ports[1]
+    t0 = time.monotonic()
+    plan = b.make_drink(drink_id(sessions, "Black Russian"))  # #2 is the Kahlua
+    assert b.state is State.ERROR and time.monotonic() - t0 < 20
+    assert ("pump #2 stopped answering" if started else "dispenser #2 failed") in b.message
+    assert bus.ports[0].poured_ticks == int(plan.pumps[1] * TICKS_PER_ML)  # #1 finished its count
+    b.reset()
+    assert b.state is State.READY and b.missing == [2]
+    b.shot(3, 30)
+    assert bus.ports[2].poured_ticks == int(30 * TICKS_PER_ML)
+
+
+def test_the_same_missing_pump_is_looked_for_twice_only_once(sessions, monkeypatch):
+    bus = SimBus.with_dispensers(15)
+    del bus.ports[4]
+    b = make_15_pump_bot(sessions, bus)
+    looked = []
+    real = b.driver.discover
+    monkeypatch.setattr(b.driver, "discover", lambda: looked.append(1) or real())
+    b.reset()
+    assert len(looked) == 1
+    del bus.ports[7]
+    b.reset()
+    assert len(looked) == 3 and b.missing == [5, 8]
+
+
+def test_a_missing_pump_means_no_pours_when_jacks_are_left_empty(sessions):
+    # 14 pumps on a 15-port router: nothing says which one is missing.
+    bus = SimBus.with_dispensers(13)
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    b = Bot(driver, sessions, expected_dispensers=14)
+    b.start()
+    assert b.state is State.ERROR and "found 13 of 14 pumps" in b.message and "Reset" in b.message
+    with pytest.raises(CantPourError, match="reset"):
+        b.make_drink(drink_id(sessions, "Black Russian"))
     b = Bot(driver, sessions)  # no [hardware] dispensers in the config: whatever is found
     b.start()
     assert b.state is not State.ERROR
 
 
-def test_an_unplugged_pump_whose_jack_echoes_means_no_pours(sessions):
-    # real bot, 2026-12-30: pump #5 unplugged, its jack echoed the id query, and the bot said ready
+def test_no_pumps_at_all_is_an_error(sessions):
+    b = make_15_pump_bot(sessions, SimBus({}))
+    assert b.state is State.ERROR and "found 0 of 15 pumps" in b.message
+
+
+def test_an_unplugged_pump_whose_jack_echoes_is_left_out(sessions):
+    # The first real 15-pump bot (2026-12-30): with #5 unplugged its jack echoed the id query,
+    # passed for a dispenser, and the count came out right.
     class EmptyJack:
         def hear(self, data):
             return data
@@ -459,22 +556,16 @@ def test_an_unplugged_pump_whose_jack_echoes_means_no_pours(sessions):
         def reset_line(self):
             pass
 
-    bus = SimBus({port: EmptyJack() if port == 4 else SimDispenser(port + 20) for port in range(15)})
-    driver = Driver(bus.serial, bus.router)
-    driver.discover()
-    b = Bot(driver, sessions, expected_dispensers=15)
-    b.start()
-    assert b.state is State.ERROR and "found 14 of 15 pumps: no answer from pump #5" in b.message
+    b = make_15_pump_bot(sessions, SimBus({port: EmptyJack() if port == 4 else SimDispenser(port + 20)
+                                          for port in range(15)}))
+    assert b.state is State.READY and b.missing == [5]
 
 
-def test_two_pumps_with_the_same_id_mean_no_pours(sessions):
-    bus = SimBus({port: SimDispenser(7 if port in (4, 9) else port + 20) for port in range(15)})
-    driver = Driver(bus.serial, bus.router)
-    driver.discover()
-    b = Bot(driver, sessions, expected_dispensers=15)
-    b.start()
-    assert b.state is State.ERROR and "found 13 of 15 pumps" in b.message
-    assert "router ports 4, 9 have the same id" in b.message
+def test_two_pumps_with_the_same_id_are_both_left_out(sessions):
+    b = make_15_pump_bot(sessions, SimBus({port: SimDispenser(7 if port in (4, 9) else port + 20)
+                                          for port in range(15)}))
+    assert b.state is State.READY and b.missing == [5, 10]
+    assert "Pumps #5, #10 have the same id (7)" in b.missing_text()
 
 
 def test_a_pump_stopped_part_way_needs_the_power_cycled(sessions):
@@ -499,8 +590,9 @@ def test_only_a_reset_clears_an_error(sessions, monkeypatch):
     # reset. They used to end in READY, and the next drink came from the wrong bottles.
     monkeypatch.setattr(SimBus, "time_scale", 20.0)
     b, bus = make_bot(sessions)
-    b.expected_dispensers = 15
+    b.expected_dispensers = 14  # not one per port, so a wrong number is an error
     unplugged = bus.ports.pop(14)
+    bus.ports.pop(13)
     b.reset()
     assert b.state is State.ERROR
     message = b.message

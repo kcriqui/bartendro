@@ -35,7 +35,7 @@ def admin_dispensers(request: Request, site: SiteDep):
                                 .order_by(Ingredient.name)).all()
         makeable = kept.menu
         makes = {d.number: drinks_using(makeable, d.ingredient) for d in rows if d.ingredient is not None}
-        away = one_bottle_away(s, dispenser_count=bot.dispenser_count, drinks=kept.enabled)
+        away = one_bottle_away(s, bot.pumps, drinks=kept.enabled)
         # the "on hand" list: never-pumped things, whatever is ticked, and what recipes count out
         hand_ids = set(s.scalars(select(RecipeItem.ingredient_id).where(RecipeItem.parts.is_(None))))
         by_hand = s.scalars(select(Ingredient).where(

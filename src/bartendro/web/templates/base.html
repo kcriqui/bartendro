@@ -30,6 +30,10 @@
   <a id="power-tag" class="power-tag" href="/admin#power-warning" title="The Pi is slowed down: details in Admin"
      {% if not power.tag %}hidden{% endif %}>&#9889;<span id="power-tag-text">{{ power.tag }}</span></a>
   {% endif %}
+  {% if status.missing %}{# pumps that don't answer; app.js opens the page again when that changes #}
+  <a class="power-tag" href="/admin#missing-pumps" title="Drinks that need it are off the menu: details in Admin"><span class="wide-only">Pump </span>
+    {%- for n in status.missing %}#{{ n }} {% endfor %}out</a>
+  {% endif %}
   <a class="logo" href="/">
     {# a party's own logo is the banner on the home screen (menu.html); this corner is always Bartendro's #}
     <span class="party-name">

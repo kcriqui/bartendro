@@ -76,15 +76,19 @@ delay is 8x longer. Measured: the reset pulse reaches the dispensers 0.90 s afte
 (~0.11 s expected), and a second reset sent 3 s later took 13.7 s (the router's blocking "wait 2 s
 for dispensers to start up" lasts ~16 s, and a reset received meanwhile is acted on only
 afterwards - re-selecting port 0 and restarting the dispensers in the middle of whatever comes
-next). Assume every 15-port router behaves like this. (Not every one does: the programming
-scripts some owners use write the router's low fuse to 0xE2, i.e. 8 MHz. Which firmware and
+next). Assume any 15-port router may behave like this. (Not every one does: the programming
+scripts some owners use write the router's low fuse to 0xE2, i.e. 8 MHz. An older router, measured
+2026-12-30 in a 15-pump bot, does run at 8 MHz: reset pulse after 0.12 s, a second reset 3.5 s later
+acted on at once, no failed back-to-back I2C writes. Which firmware and
 fuses the desk router has is unconfirmed until it's read back with a programmer. The app's
 waits are only conservative on an 8 MHz router.) Both router builds in circulation (2013-06-01,
 and a 2021 rebuild of this repo's `router.c`) are compiled for 8 MHz with the same delays: 1 ms,
 3 x 10 ms, 2 x 1000 ms. At 1 MHz those predict exactly what the desk router does: the reset pulse
 after ~0.9 s (100 ms of sync blinks + the 10 ms pulse, x8) and ~16 s busy (2 x 1000 ms, x8). So the
 slow router is its fuse, left at the factory setting when the board was made, not the program. `RouterSelect.reset()` waits 1.2 s for the
-pulse and never sends a reset within 17.5 s of the last one (`ROUTER_BUSY_TIME`, shared across
+pulse and never sends a reset within 17.5 s of the last one, or 3.5 s on a router it has just seen
+to be fast (2026-12-30: it times how long the dispensers take to restart, see `Driver._watch_reset`;
+on that 15-pump bot a Reset with a pump missing went from 17 s to 3.5 s) (`ROUTER_BUSY_TIME`, shared across
 processes through `hw/state.py`). Resets are only really needed after a pump stall (a stalled
 dispenser ignores everything until it restarts) and to find dispensers again without a power
 cycle, so `Driver.connect()` reuses the last discovery when the dispensers still answer a ping;

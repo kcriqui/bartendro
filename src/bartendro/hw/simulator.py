@@ -564,7 +564,7 @@ class _SimRouter:
     def close(self) -> None:
         pass
 
-    def reset(self) -> None:
+    def reset(self, watch=None) -> None:
         """firmware/router/router.c main(): setup() selects port 0 and switches sync off, then
         the reset line is pulsed. RouterSelect.reset() waits for the pulse before returning."""
         self.bus.selected = 0

@@ -63,14 +63,20 @@ comment (e.g. "discovery retries are now bounded").
   old app; then the error is reported. They can't just be stopped: the firmware has no cancel,
   and a dispenser stopped part-way keeps counting itself as dispensing, through the router's
   reset, and pours wrong amounts until its power is cycled (see the simulator notes below).
-  Same in `measure_speeds`; a pump too slow to finish a step has its count run off at full
+  A pump that stops answering is given up after 10 s (`STATUS_SILENCE_GIVE_UP`, 2026-12-30; it
+  held the pour up until its 120 s ran out). Same in `measure_speeds`; a pump too slow to finish a step has its count run off at full
   speed. Only a pour out of time (120 s) or an interrupt stops pumps part-way.
   `Driver.stuck()` lists dispensers in that state.
   **Checks after every discovery and at start-up** (`Bot._check_pumps`, 2026-12-15): a stuck
-  dispenser, or a number of dispensers other than `[hardware] dispensers` in the bot's config
-  (after one more discovery), puts the bot in ERROR with what to do; no pours until a Reset
-  finds things right. Pumps are numbered in the order found, so a missing one would otherwise
-  shift every later pump to the next bottle. Without `dispensers` in the config the count isn't
+  dispenser puts the bot in ERROR with what to do; no pours until a Reset finds things right.
+  Fewer dispensers than `[hardware] dispensers` in the bot's config (after one more discovery):
+  if that is also the number of router ports, they are numbered by port (`Driver.number_by_port`)
+  and **the bot runs without the missing ones** (2026-12-30): `Bot.pumps` (the numbers that
+  answer) is what menus, shots, cleaning, priming and level checks use, `Bot.missing` what the
+  pages show. A second Reset with the same pumps missing doesn't look twice. Otherwise pumps are
+  numbered in the order found, a missing one would shift every later pump to the next bottle, and
+  the bot goes to ERROR. Same when no pump answers at all. Two dispensers with one id both count
+  as missing. The app can't tell that a dispenser is plugged into another one's port. Without `dispensers` in the config the count isn't
   checked. Discovery asks a port again if even one byte came back. It then drops
   whatever gives no firmware version and doesn't ACK a ping: an empty jack can echo the id query's
   `?` and pass for a dispenser with id 3F (seen on a real bot, 2026-12-30).

@@ -58,6 +58,7 @@ KICK_MIN_TICKS = 30  # a burst must outlast the kick by far: a speed change afte
 #                      Shorter slow bursts run at full speed instead (< 1.5 s; unkicked they may not start)
 
 STATUS_SILENCE_WARN = 2.0  # s of failed status checks on one pump before the pour loop says so
+STATUS_SILENCE_GIVE_UP = 10.0  # ...before the pump counts as dead (dozens of tries: not just motor noise)
 # A start or speed command's ACK takes ~15 ms. Waiting the full timeout for a lost one meant
 # asking "did it arrive?" 2 s later, after a short burst had come and gone (see _send_start).
 START_ACK_TIMEOUT = 0.1
@@ -77,7 +78,7 @@ class OverCurrentError(DriverError):
 
 @dataclass
 class Dispenser:
-    index: int  # 0-based, order found
+    index: int  # 0-based: pump #index+1 (see Driver.number_by_port)
     port: int  # router port 0-14
     id: int  # id stored in the dispenser
     # Firmware version: 2 (before 2014; on V2 boards - the firmware refuses the wrong board) never
@@ -107,7 +108,8 @@ class Driver:
         self.retries = RETRIES  # tries for each command (see _exchange)
         # exchanges sent, retries, commands that failed every try, and why tries failed
         self.stats: collections.Counter = collections.Counter()
-        self.dispensers: list[Dispenser] = []
+        self.dispensers: list[Dispenser] = []  # the ones that answer; get one with _at(index)
+        self.by_port = False  # number them by router port instead of in the order found
         self.version = DISPENSER_DEFAULT_VERSION
         self.startup_log: list[str] = []
         self.id_conflicts: list[tuple[int, list[int]]] = []  # (id, ports)
@@ -117,6 +119,21 @@ class Driver:
     def count(self) -> int:
         return len(self.dispensers)
 
+    def indexes(self) -> list[int]:
+        """The indexes of the dispensers that answer. By port, there can be gaps."""
+        return [d.index for d in self.dispensers]
+
+    def missing(self) -> list[int]:
+        """The indexes that don't answer. Only known when dispensers are numbered by port."""
+        return sorted(set(range(self.ports)) - set(self.indexes())) if self.by_port else []
+
+    def number_by_port(self, by_port: bool) -> None:
+        """Number the dispensers by router port (port n is #n+1), for a bot with a pump on every
+        port: one that is missing leaves a gap, and the others keep their numbers and bottles.
+        Otherwise, and until this is called, in the order found, as in the old app."""
+        self.by_port = by_port
+        self._keep(self.dispensers)
+
     def _log_startup(self, txt: str) -> None:
         log.info(txt)
         self.startup_log.append(txt)
@@ -124,10 +141,11 @@ class Driver:
     def discover(self) -> list[Dispenser]:
         """Reset the router and find the dispensers on every port."""
         self.startup_log = []
+        watch = self._watch_reset() if self.state is not None else None
         self.dispensers = []
         self.id_conflicts = []
         self.set_status_color(0, 0, 1)
-        self.router.reset()
+        self.router.reset(watch)
 
         # Prime the line.
         self.ser.write(bytes([170, 170, 170]))
@@ -154,8 +172,8 @@ class Driver:
                     if data[0] == 0:
                         self._log_startup(f"port {port}: ignoring dispenser id 0")
                         break
-                    d = Dispenser(index=len(self.dispensers), port=port, id=data[0])
-                    self.dispensers.append(d)
+                    d = Dispenser(index=0, port=port, id=data[0])
+                    self._keep([*self.dispensers, d])
                     self._log_startup(f"port {port}: found dispenser id {d.id:02X} -> #{d.index + 1}")
                     break
                 elif data:  # even one byte: something is there (a lost id reply mustn't drop a pump)
@@ -177,13 +195,45 @@ class Driver:
 
         if self.dispensers:
             self._set_version()
-            log.info("dispenser firmware: %s", ", ".join(f"#{i + 1} v{d.version}"
-                                                         for i, d in enumerate(self.dispensers)))
+            log.info("dispenser firmware: %s", ", ".join(f"#{d.index + 1} v{d.version}"
+                                                         for d in self.dispensers))
             self.led_idle()
         if self.state is not None:
             self.state.update(dispensers=[[d.port, d.id, d.version] for d in self.dispensers],
                               version=self.version)
         return self.dispensers
+
+    def _watch_reset(self):
+        """Get ready to time the router's next reset (RouterSelect.reset's `watch`), or None if
+        there is no dispenser to time it by. A dispenser in packet mode ignores '?'; once the
+        reset pulse has restarted it, it answers '?' with its id again."""
+        def asked(port: int) -> int | None:
+            self.router.select(port)
+            self.ser.reset_input_buffer()
+            self.ser.write(b"?")
+            reply = self.ser.read(1)
+            return reply[0] if reply and reply[0] not in (0, 0x3F) else None  # 3F: see _ask_versions
+
+        self.ser.timeout = 0.02
+        known = {d.port: d.id for d in self.dispensers}
+        if not known:  # just switched on: they are waiting for '?', and nothing is saved yet
+            known = next(({port: i} for port in range(self.ports)
+                          if (i := asked(port)) is not None and asked(port) == i), {})
+        self.ser.write(b"\xff")  # to packet mode, all of them
+        time.sleep(0.02)
+        # three will do: one may be the broken pump this reset is for
+        quiet = {port: i for port, i in list(known.items())[:3] if asked(port) is None}
+        if not quiet:
+            return None
+
+        def watch(seconds: float) -> float | None:
+            started = time.monotonic()
+            while time.monotonic() - started < seconds:
+                for port, dispenser_id in quiet.items():
+                    if asked(port) == dispenser_id:
+                        return time.monotonic() - started
+            return None
+        return watch
 
     def _set_version(self) -> None:
         """`version` (shown by bartendro-hw, and the status LED's colours) follows dispenser #1,
@@ -217,11 +267,11 @@ class Driver:
             return False
         if not found or any(not 0 <= d.port < self.ports or not 0 < d.id < 255 for d in found):
             return False
-        self.dispensers = found
+        self._keep(found)
         self.ser.timeout = RESUME_PING_TIMEOUT
         try:
             # quiet: a dispenser that restarted (id mode) or was unplugged is expected here
-            ok = all(self._send(i, p.body32(d.id, p.PING, 0), quiet=True) for i, d in enumerate(found))
+            ok = all(self._send(d.index, p.body32(d.id, p.PING, 0), quiet=True) for d in found)
         finally:
             self.ser.timeout = self.timeout
         if not ok:
@@ -238,9 +288,9 @@ class Driver:
         15-pump bot, 2026-12-30). It can't ACK a packet, though; v2 firmware can, even if it has
         no version to give."""
         real = []
-        for i, d in enumerate(self.dispensers):
-            version = self.get_version(i)
-            if version < 0 and not self._answers(i):
+        for d in self.dispensers:
+            version = self.get_version(d.index)
+            if version < 0 and not self._answers(d.index):
                 self._log_startup(f"port {d.port}: id {d.id:02X} doesn't answer commands: not a dispenser")
                 continue
             d.version = max(DISPENSER_DEFAULT_VERSION, version)
@@ -252,10 +302,10 @@ class Driver:
                               ack_timeout=RESUME_PING_TIMEOUT) is not None
 
     def _keep(self, dispensers: list[Dispenser]) -> None:
-        """Go on with these dispensers only, numbered from #1 again."""
+        """Go on with these dispensers only, and number them (see number_by_port)."""
         self.dispensers = dispensers
         for i, d in enumerate(self.dispensers):
-            d.index = i
+            d.index = d.port if self.by_port else i
 
     def _handle_id_conflicts(self) -> None:
         """Two dispensers with the same id can't be told apart: flag them (their LEDs
@@ -344,7 +394,8 @@ class Driver:
 
     def comm_test(self) -> bool:
         self.router.sync(False)
-        return self._send(0, p.body8(self._id(0), p.COMM_TEST, 0), tries=1)
+        first = self.dispensers[0].index if self.dispensers else 0
+        return self._send(first, p.body8(self._id(first), p.COMM_TEST, 0), tries=1)
 
     def pattern_define(self, i: int, pattern: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.PATTERN_DEFINE, pattern))
@@ -427,7 +478,7 @@ class Driver:
             # until reset.
             others = [i for i in pour.active if i != pour.stalled]
             if isinstance(e, Exception):
-                self._let_finish(others, pour.deadline)
+                self._let_finish([i for i in others if i != pour.dead], pour.deadline)
             self._stop_quietly(others)
             raise
         return pour.finished
@@ -551,35 +602,46 @@ class Driver:
 
     def wait_finished(self, indexes, deadline: float) -> list[int]:
         """Wait (until `deadline`, a time.monotonic() value) for these pumps to finish the tick
-        counts they are on; return the ones that didn't. Asks each at least once."""
+        counts they are on; return the ones that didn't. Asks each at least once, and doesn't
+        wait on for one that has stopped answering."""
         waiting = set(indexes)
+        dead: set[int] = set()
+        heard = dict.fromkeys(waiting, time.monotonic())  # when each last answered
         try:
             while waiting:
                 for i in sorted(waiting):
                     dispensing, over_current = self.is_dispensing(i)
                     if dispensing == 0 or over_current == 1:
                         waiting.discard(i)
+                    elif dispensing == 1:
+                        heard[i] = time.monotonic()
+                    elif time.monotonic() - heard[i] > STATUS_SILENCE_GIVE_UP:
+                        waiting.discard(i)
+                        dead.add(i)
                 if not waiting or time.monotonic() >= deadline:
                     break
                 time.sleep(0.1)
         except Exception:
             log.exception("could not wait for the running pumps to finish")
-        return sorted(waiting)
+        return sorted(waiting | dead)
 
     def stuck(self) -> list[int]:
         """Indexes of the dispensers that say they are dispensing. Ask when nothing should be:
         after a discovery (the router's reset stops every motor) or at start-up. Such a pump was
         stopped part-way through a count (see _let_finish) and pours wrong amounts until its
         power is switched off and on."""
-        return [i for i in range(self.count()) if self.is_dispensing(i)[0] == 1]
+        return [i for i in self.indexes() if self.is_dispensing(i)[0] == 1]
 
     # ---------------------------------------------------------------- private
 
+    def _at(self, i: int) -> Dispenser:
+        for d in self.dispensers:
+            if d.index == i:
+                return d
+        raise DriverError(f"no dispenser #{i + 1} (found {self.count()})")
+
     def _id(self, i: int) -> int:
-        try:
-            return self.dispensers[i].id
-        except IndexError:
-            raise DriverError(f"no dispenser #{i + 1} (found {self.count()})") from None
+        return self._at(i).id
 
     def _stop_quietly(self, indexes) -> None:
         """Stop pumps during error handling without hiding the original error."""
@@ -678,7 +740,7 @@ class Driver:
         """Send to dispenser index i and wait for its ACK: (ok, failure reason, rejected).
         `rejected`: the dispenser answered that our packet arrived garbled, so it ignored it."""
         self.stats["exchanges"] += 1
-        self.router.select(self.dispensers[i].port)
+        self.router.select(self._at(i).port)
         self.ser.reset_input_buffer()
         self.ser.reset_output_buffer()
         frame = p.encode(body)
@@ -760,6 +822,7 @@ class _Pour:
         self.slowed: set[int] = set()         # pumps sent a speed change: told to stop when their burst ends
         self.finished: dict[int, float] = {}  # when each pump stopped (its last burst)
         self.stalled: int | None = None       # the pump whose current sense tripped
+        self.dead: int | None = None          # the pump that stopped answering
         self._silent_since: dict[int, float] = {}  # pumps whose status checks are failing: since when
         self._warned_silent: set[int] = set()
         # The simulator runs its pumps faster in tests; follow its clock (1 on real hardware).
@@ -837,12 +900,16 @@ class _Pour:
                     self.driver._stop_quietly([i])
 
     def _note_silence(self, i: int) -> None:
-        """A status check on pump i failed; say so once if they keep failing."""
+        """A status check on pump i failed; say so once if they keep failing, and give up on
+        the pour if that goes on: a broken pump would hold it up until its time ran out."""
         self._silent_since.setdefault(i, time.monotonic())
         quiet_for = time.monotonic() - self._silent_since[i]
         if quiet_for > STATUS_SILENCE_WARN and i not in self._warned_silent:
             self._warned_silent.add(i)
             log.warning("dispenser #%d hasn't answered status checks for %.1f s", i + 1, quiet_for)
+        if quiet_for > STATUS_SILENCE_GIVE_UP:
+            self.dead = i
+            raise DriverError(f"pump #{i + 1} stopped answering while it was pouring")
 
     def sleep_until_due(self, now: float, poll: float) -> None:
         """Wait for the next burst or slow-down, at most `poll` real seconds (then the running

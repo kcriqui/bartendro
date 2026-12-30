@@ -75,6 +75,7 @@ def cmd_show(args) -> int:
     path = _db_path(args)
     Session = open_db(path)
     count = args.dispensers or args.config.hardware.dispensers
+    pumps = None if count is None else range(1, count + 1)
     with Session() as s:
         n_ing = s.scalar(select(func.count()).select_from(Ingredient))
         n_drinks = s.scalar(select(func.count()).select_from(Drink))
@@ -86,11 +87,11 @@ def cmd_show(args) -> int:
                 break
             what = d.ingredient.name if d.ingredient else "(empty)"
             print(f"  #{d.number:<3} {what:<32} level {d.level.value}")
-        drinks = makeable_drinks(s, dispenser_count=count)
+        drinks = makeable_drinks(s, pumps)
         print(f"Can make {len(drinks)} drink(s):")
         for d in drinks:
             print(f"  {d.name}")
-        away = one_bottle_away(s, dispenser_count=count)
+        away = one_bottle_away(s, pumps)
         if away:
             print("One step away:")
             for ing, by_hand, unlocked in away:

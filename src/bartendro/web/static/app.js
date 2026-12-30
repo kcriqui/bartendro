@@ -91,6 +91,7 @@ const Bartendro = (() => {
 
   // ------------------------------------------------------------- live status
   let lastState = window.BARTENDRO.status.state;
+  const pumpsOut = String(window.BARTENDRO.status.missing || "");  // as this page was made
 
   function showStatus(s) {
     const bar = $("#statusbar");
@@ -109,6 +110,10 @@ const Bartendro = (() => {
       hideOverlay();
     }
     lastState = s.state;
+    // A Reset left a pump out, or found it again: the menu, the shots and the pump cards aren't
+    // right any more. Not while something is wrong or pouring: the status after it comes here too.
+    if (String(s.missing || "") !== pumpsOut && document.querySelector("[data-follows-pumps]")
+        && !["starting", "pouring", "cleaning", "error", "current_sense"].includes(s.state)) location.reload();
   }
 
   // The Pi's voltage or heat changed: the tag at the top of every page, and the box in Admin.

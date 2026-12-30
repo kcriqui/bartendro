@@ -40,7 +40,7 @@ a { color: var(--heading); }
   .top .logo { gap: 6px; }
   .top .party-title { font-size: 14px; }
   .top .power-tag { padding: 4px 7px; }
-  #power-tag-text { display: none; }
+  #power-tag-text, .top .wide-only { display: none; }
   .top .build { font-size: 10px; }
 }
 

@@ -18,7 +18,7 @@ import logging
 import sys
 import time
 
-from . import __version__
+from . import __version__, config
 from .hw import protocol as p
 from .hw.connect import ConnectError, open_driver
 from .hw.driver import DriverError
@@ -29,9 +29,18 @@ LIQUID_LOW_THRESHOLD = 120
 
 
 def _index(driver, n: int) -> int:
-    if not 1 <= n <= driver.count():
+    if n - 1 not in driver.indexes():
         raise SystemExit(f"no dispenser #{n}: found {driver.count()}")
     return n - 1
+
+
+def _pump_on_every_port(ports: int) -> bool:
+    """Whether this bot's config says so: then pumps get the same numbers here as in the web app."""
+    try:
+        hw = config.load().hardware
+    except (config.ConfigError, OSError):
+        return False
+    return hw.dispensers == hw.ports == ports
 
 
 def _confirm(args, msg: str) -> bool:
@@ -51,6 +60,8 @@ def cmd_discover(driver, args) -> int:
     for d in driver.dispensers:
         ok = "ok" if driver.ping(d.index) else "NO PING"
         print(f"  #{d.index + 1:<3} port {d.port:<3} id {d.id:3d}  {ok}")
+    for i in driver.missing():
+        print(f"  #{i + 1:<3} port {i:<3} no answer")
     for dup, ports in driver.id_conflicts:
         print(f"  ID CONFLICT: id {dup} on ports {ports} (ignored; reprogram one of them)")
     return 0 if driver.count() else 1
@@ -110,7 +121,7 @@ def cmd_level(driver, args) -> int:
         print("update liquid levels failed")
         return 1
     time.sleep(0.01)
-    targets = [_index(driver, args.dispenser)] if args.dispenser else range(driver.count())
+    targets = [_index(driver, args.dispenser)] if args.dispenser else driver.indexes()
     rc = 0
     for i in targets:
         level = driver.get_liquid_level(i)
@@ -127,9 +138,9 @@ def cmd_level(driver, args) -> int:
 
 
 def cmd_info(driver, args) -> int:
-    targets = [_index(driver, args.dispenser)] if args.dispenser else range(driver.count())
+    targets = [_index(driver, args.dispenser)] if args.dispenser else driver.indexes()
     for i in targets:
-        d = driver.dispensers[i]
+        d = next(d for d in driver.dispensers if d.index == i)
         low, out = driver.get_liquid_level_thresholds(i)
         print(f"  #{i + 1:<3} port {d.port:<3} id {d.id:3d}  version {driver.get_version(i)}  "
               f"saved ticks {driver.get_saved_tick_count(i)}  level thresholds low {low} / out {out}")
@@ -140,7 +151,7 @@ def cmd_commtest(driver, args) -> int:
     """Repeat real exchanges (no motors) and count failures: ping = packet + ACK; version and
     level = packet + ACK + a reply packet. --retries 1 (default) measures the raw link; with the
     driver's normal retries it shows what the app sees."""
-    targets = [_index(driver, args.dispenser)] if args.dispenser else range(driver.count())
+    targets = [_index(driver, args.dispenser)] if args.dispenser else driver.indexes()
     if not targets:
         print("no dispensers")
         return 1
@@ -150,6 +161,7 @@ def cmd_commtest(driver, args) -> int:
              "version": lambda i: driver.get_version(i) >= 0,
              "level": lambda i: driver.get_liquid_level(i) >= 0}
     driver.stats.clear()
+    ids = {d.index: d.id for d in driver.dispensers}
     total = failed = 0
     t0 = time.monotonic()
     for i in targets:
@@ -159,7 +171,7 @@ def cmd_commtest(driver, args) -> int:
             total += args.count
             failed += bad
             line.append(f"{name} {bad}/{args.count} failed")
-        print(f"  #{i + 1:<3} id {driver.dispensers[i].id:3d}  " + ", ".join(line))
+        print(f"  #{i + 1:<3} id {ids[i]:3d}  " + ", ".join(line))
     secs = time.monotonic() - t0
     st = driver.stats
     print(f"{failed} of {total} commands failed ({100 * failed / total:.1f}%) in {secs:.0f} s, "
@@ -246,6 +258,7 @@ def main(argv=None) -> int:
         # dispensers the last discovery found when they still answer.
         with open_driver(device=args.device, i2c_bus=args.i2c_bus, simulate=args.sim,
                          ports=args.ports, resume=args.fn is not cmd_discover) as driver:
+            driver.number_by_port(_pump_on_every_port(args.ports))
             return args.fn(driver, args)
     except (ConnectError, RouterError, DriverError) as e:
         print(f"error: {e}", file=sys.stderr)

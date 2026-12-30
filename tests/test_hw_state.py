@@ -1,10 +1,12 @@
 """Router reset timing and reusing dispensers across processes (slow 15-port router, 2026-12-12)."""
 
+import time
+
 import pytest
 
 from bartendro.hw import router as router_mod
 from bartendro.hw.driver import Driver
-from bartendro.hw.router import CMD_RESET, RESET_PULSE_WAIT, ROUTER_BUSY_TIME, RouterSelect
+from bartendro.hw.router import CMD_RESET, RESET_PULSE_WAIT, ROUTER_BUSY_FAST, ROUTER_BUSY_TIME, RouterSelect
 from bartendro.hw.simulator import SimBus, SimDispenser
 from bartendro.hw.state import HwState
 
@@ -68,9 +70,9 @@ def counting_resets(bus):
     count = {"n": 0}
     real_reset = bus.router.reset
 
-    def reset():
+    def reset(watch=None):
         count["n"] += 1
-        real_reset()
+        real_reset(watch)
     bus.router.reset = reset
     return count
 
@@ -125,3 +127,57 @@ def test_resume_accepts_the_old_two_field_entries(tmp_path):
     d = Driver(bus.serial, bus.router, state=st)
     d.connect()
     assert [x.version for x in d.dispensers] == [3, 3] and "reusing" in d.startup_log[0]
+
+
+@pytest.mark.parametrize(("took", "busy"), [(0.12, ROUTER_BUSY_FAST), (None, ROUTER_BUSY_TIME),
+                                            (0.0, ROUTER_BUSY_TIME), (0.9, ROUTER_BUSY_TIME)])
+def test_only_a_router_seen_to_be_fast_gets_the_short_wait(monkeypatch, tmp_path, took, busy):
+    r, clock = router_with_clock(monkeypatch, tmp_path, now=1000.0)
+    r.reset(lambda seconds: took)
+    clock["sleeps"].clear()
+    r.reset()  # not timed: the one after it gets the long wait again
+    assert clock["sleeps"] == [round(busy - RESET_PULSE_WAIT, 3), RESET_PULSE_WAIT]
+    clock["sleeps"].clear()
+    r.reset()
+    assert clock["sleeps"] == [round(ROUTER_BUSY_TIME - RESET_PULSE_WAIT, 3), RESET_PULSE_WAIT]
+
+
+class SlowPulse(SimDispenser):
+    """Restarts `delay` s after the reset command, like on a real router."""
+    delay, due = 0.0, None
+
+    def reset_line(self):
+        self.due = time.monotonic() + self.delay
+
+    def hear(self, data):
+        if self.due is not None and time.monotonic() >= self.due:
+            self.due = None
+            super().reset_line()
+        return super().hear(data)
+
+
+@pytest.mark.parametrize(("delay", "first_dead", "fast"), [(0.12, False, True), (0.12, True, True),
+                                                          (0.9, False, False), (0.0, False, False)])
+def test_the_driver_times_the_routers_reset(tmp_path, monkeypatch, delay, first_dead, fast):
+    monkeypatch.setattr(SimBus, "time_scale", 1.0)
+    monkeypatch.setattr(SlowPulse, "delay", delay)
+    bus = SimBus({port: SlowPulse(port + 0x10) for port in (1, 2, 3)})
+    times = []
+
+    def reset(watch=None):
+        for d in bus.ports.values():
+            d.reset_line()
+        bus.selected = 0
+        times.append(watch(0.4) if watch else None)
+        time.sleep(1.0)
+    monkeypatch.setattr(bus.router, "reset", reset)
+    d = Driver(bus.serial, bus.router, state=HwState(tmp_path / "hw.json"))
+    d.discover()  # just switched on: the dispensers are in id mode
+    if first_dead:
+        del bus.ports[1]
+    d.discover()  # found before: they are in packet mode
+    assert d.count() == (2 if first_dead else 3)
+    if fast:
+        assert all(0.1 <= t <= 0.3 for t in times)
+    else:
+        assert all(t is None or t < 0.08 for t in times)

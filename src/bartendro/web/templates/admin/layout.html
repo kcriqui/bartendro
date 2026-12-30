@@ -15,6 +15,7 @@
   <span id="power-text">{{ power.text }}</span> <span id="power-todo">{{ power.todo }}</span>
   <span id="power-history">{{ power.history }}</span> <a href="/admin/log?errors=1">See the Log</a></p>
 {% endif %}
+{% if missing_text %}<p id="missing-pumps" class="power-warning">{{ missing_text }}</p>{% endif %}
 {% block admin %}{% endblock %}
 <p class="footer">Bartendro {{ version }}</p>
 {# Filled in by app.js (pageTimes) from the browser's own clock: nothing here comes from the bot. #}

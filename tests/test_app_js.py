@@ -189,3 +189,10 @@ def test_the_low_power_tag_and_box_follow_the_bot():
     assert during["tag"] == "Low power" and during["box"] == "Low now."
     assert after["tag"] is False and after["box"] == "Low on 1 of 7."
     assert pouring["shown"] and after["shown"]  # the pop-up of a pour in progress stays
+
+
+def test_the_menu_opens_again_when_a_reset_left_a_pump_out():
+    error = {"msg": {"type": "status", "state": "error", "message": "no answer", "missing": [5]}}
+    left_out = {"msg": {**READY["msg"], "missing": [5]}}
+    same, failed, ready = play({"msg": {**READY["msg"], "missing": []}}, error, left_out)
+    assert "reloads" not in same and "reloads" not in failed and ready["reloads"] == 1

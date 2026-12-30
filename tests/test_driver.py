@@ -124,6 +124,24 @@ def test_empty_jacks_dont_look_like_dispensers_with_the_same_id():
     assert not bus.ports[1].id_conflict
 
 
+def test_numbering_by_port_leaves_a_gap():
+    bus = SimBus.with_dispensers(5)
+    del bus.ports[2]
+    d = Driver(bus.serial, bus.router, ports=5)
+    d.discover()
+    assert (d.indexes(), d.missing()) == ([0, 1, 2, 3], [])
+    d.number_by_port(True)
+    assert (d.indexes(), d.missing()) == ([0, 1, 3, 4], [2])
+    known = [[x.port, x.id, x.version] for x in d.dispensers]
+    assert d.resume(known) and d.indexes() == [0, 1, 3, 4]  # also when reused, or found again
+    d.discover()
+    assert d.indexes() == [0, 1, 3, 4] and d.stuck() == []
+    d.pour_ml({4: 30})
+    assert [port for port, x in bus.ports.items() if x.poured_ticks] == [4]
+    with pytest.raises(DriverError, match="no dispenser #3"):
+        d.ping(2)
+
+
 def test_only_empty_jacks_means_no_dispensers():
     bus = SimBus({0: EmptyJack(), 1: EmptyJack(every=2)})
     assert make(bus).dispensers == []

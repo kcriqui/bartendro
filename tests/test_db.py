@@ -309,7 +309,7 @@ def test_generic_and_manual_ingredients_make_drinks_available(tmp_path, session)
     assert [d.name for d in makeable_drinks(session)] == ["Drink 3", "Mojito-ish"]  # gimlet needs syrup
     options.set(session, "use_liquid_level_sensors", False)
     assert {d.id for d in makeable_drinks(session)} == {1, 2, 3}
-    assert {d.id for d in makeable_drinks(session, dispenser_count=1)} == {2}  # only Tito's + mint
+    assert {d.id for d in makeable_drinks(session, pumps=[1])} == {2}  # only Tito's + mint
 
 
 def test_menu_sorting_and_disabled_drinks(tmp_path, session):

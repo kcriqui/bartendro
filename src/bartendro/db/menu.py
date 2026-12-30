@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import NamedTuple
@@ -69,9 +70,9 @@ class Stock:
     bottles: list[Bottle]
 
 
-def stock(session: Session, dispenser_count: int | None = None, sensors: bool | None = None) -> Stock:
+def stock(session: Session, pumps: Collection[int] | None = None, sensors: bool | None = None) -> Stock:
     """Read what's on the pumps and on hand, in two queries. Pumped: on a dispenser (only the
-    first `dispenser_count` if given; not bottles that are out when the level sensors are on).
+    numbers in `pumps`, if given: the ones that answer; not bottles that are out when the level sensors are on).
     By hand: marked on hand. `sensors`: option use_liquid_level_sensors, if already read.
     Port of mixer.get_available_drink_list's booze list, plus the on-hand list."""
     if sensors is None:
@@ -82,8 +83,8 @@ def stock(session: Session, dispenser_count: int | None = None, sensors: bool | 
     names = {i.id: i.name for i in ingredients}
     q = select(Dispenser.number, Dispenser.ingredient_id, Dispenser.level) \
         .where(Dispenser.ingredient_id.is_not(None)).order_by(Dispenser.number)
-    if dispenser_count is not None:
-        q = q.where(Dispenser.number <= dispenser_count)
+    if pumps is not None:
+        q = q.where(Dispenser.number.in_(pumps))
     bottles = []
     for number, ingredient_id, level in session.execute(q):
         chain, ing = [], ingredient_id
@@ -96,9 +97,9 @@ def stock(session: Session, dispenser_count: int | None = None, sensors: bool | 
                  bottles=bottles)
 
 
-def pumped_and_on_hand(session: Session, dispenser_count: int | None = None) -> tuple[set[int], set[int]]:
+def pumped_and_on_hand(session: Session, pumps: Collection[int] | None = None) -> tuple[set[int], set[int]]:
     """(ingredients the pumps can pour, ingredients the guest can add by hand): see stock()."""
-    have = stock(session, dispenser_count)
+    have = stock(session, pumps)
     return have.pumped, have.on_hand
 
 
@@ -126,10 +127,10 @@ def can_make(drink: Drink, pumped: set[int], on_hand: set[int]) -> bool:
     return bool(resolved) and None not in resolved and PUMP in resolved
 
 
-def makeable_drinks(session: Session, dispenser_count: int | None = None,
+def makeable_drinks(session: Session, pumps: Collection[int] | None = None,
                     enabled_only: bool = True, drinks: list[Drink] | None = None) -> list[Drink]:
     """Drinks the bot can make right now, sorted for a menu. `drinks`: load_drinks, if already loaded."""
-    pumped, on_hand = pumped_and_on_hand(session, dispenser_count)
+    pumped, on_hand = pumped_and_on_hand(session, pumps)
     if drinks is None:
         drinks = load_drinks(session, enabled_only)
     return sorted((d for d in drinks if can_make(d, pumped, on_hand)), key=sort_key)
@@ -268,13 +269,13 @@ def _pumped_needs(drinks: list[Drink]) -> dict[int, set[int]]:
             if (needs := {i.ingredient_id for i in d.items if i.pumpable and i.parts is not None})}
 
 
-def one_bottle_away(session: Session, dispenser_count: int | None = None,
+def one_bottle_away(session: Session, pumps: Collection[int] | None = None,
                     limit: int = 5, drinks: list[Drink] | None = None,
                     ) -> list[tuple[Ingredient, bool, list[Drink]]]:
     """What to get next: [(ingredient, by hand?, the drinks it would make possible)], most
     drinks first. Counts drinks missing exactly that one thing - a bottle to load on a pump,
     or something to have on hand (Peychaud's for a Sazerac). `drinks`: load_drinks, if already loaded."""
-    pumped, on_hand = pumped_and_on_hand(session, dispenser_count)
+    pumped, on_hand = pumped_and_on_hand(session, pumps)
     unlocks: dict[tuple[int, bool], list[Drink]] = {}
     for d in load_drinks(session) if drinks is None else drinks:
         missing = missing_for(d, pumped, on_hand)

@@ -20,7 +20,7 @@ import logging
 import logging.handlers
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -161,7 +161,7 @@ class Kept:
     The drinks are shared by every request and their session is closed: everything a page
     reads from them is loaded, and nothing may change them or add them to a session. A page
     that edits a drink loads its own."""
-    key: tuple                      # what it was read for: (the database's version, how many dispensers)
+    key: tuple                      # what it was read for: (the database's version, the pumps that answer)
     at: float                       # when (time.monotonic)
     opts: dict                      # options.get_all
     stock: Stock                    # what's on the pumps and on hand
@@ -171,9 +171,9 @@ class Kept:
     menu: list[Drink]               # ...that can be made right now, in menu order (makeable_drinks)
 
 
-def read_kept(s: Session, key: tuple, dispenser_count: int) -> Kept:
+def read_kept(s: Session, key: tuple, pumps: Collection[int]) -> Kept:
     opts = options.get_all(s)
-    have = stock(s, dispenser_count, opts["use_liquid_level_sensors"])
+    have = stock(s, pumps, opts["use_liquid_level_sensors"])
     drinks = load_drinks(s, enabled_only=False)
     for d in drinks:
         for item in d.items:
@@ -262,6 +262,7 @@ class Site:
                 "status": guest_event(self.bot.status()), "opts": opts, "amount": amount,
                 "version": __version__, "build": self.build, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": self.banner, "allow_uploads": self.allow_uploads, "sim": self.sim is not None,
+                "missing_text": self.bot.missing_text(),
                 "can_turn_off": self.turn_off is not None,
                 "power": self.power.status() if self.power else None, **ctx})
         # Without this the browser's Back button shows its saved copy of a page, with the menu or a
@@ -287,18 +288,18 @@ class Site:
     def kept(self) -> Kept:
         """The drinks, bottles and options, as of now: read again only when the database has
         changed (db.Changes: any commit but a pour-log row, by this program or another), the
-        bot has found a different number of dispensers, or after KEEP_AT_MOST.
+        bot has found other dispensers, or after KEEP_AT_MOST.
 
         The version is asked for before reading, and the reading is done in a session of its
         own: so what is kept is never older than its version says, and a change made while it
         was being read is noticed the next time."""
         with self._kept_lock:
-            count = self.bot.dispenser_count
-            key = (self.bot.changes.version(), count)
+            pumps = tuple(self.bot.pumps)
+            key = (self.bot.changes.version(), pumps)
             kept = self._kept
             if kept is None or kept.key != key or time.monotonic() - kept.at > KEEP_AT_MOST:
                 with self.sessions() as s:
-                    kept = self._kept = read_kept(s, key, count)
+                    kept = self._kept = read_kept(s, key, pumps)
             return kept
 
     def guest_drinks(self, kept: Kept, s: Session, request: Request) -> tuple[list[Drink], list[Drink]]:

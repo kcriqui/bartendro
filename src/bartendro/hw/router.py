@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 
 from .state import HwState
 
@@ -19,13 +20,17 @@ CMD_PING = 253
 CMD_COUNT = 254
 CMD_RESET = 255
 
-# Router timing after a reset command. The 15-port router runs at 1 MHz, not the 8 MHz its
+# Router timing after a reset command. Some 15-port routers run at 1 MHz, not the 8 MHz their
 # firmware assumes (CKDIV8 fuse left set: firmware/router/Makefile sets no fuses), so every
 # firmware delay is 8x longer. Measured 2026-12-12: reset pulse 0.90 s after the command, then
-# ~16 s before it acts on another reset. (The mini-router is untested; these waits also cover
-# a router that does run at 8 MHz.)
+# ~16 s before it acts on another reset. On an 8 MHz one (measured 2026-12-30): 0.12 s, and a
+# reset 3.5 s after the last was acted on at once. So the time to the pulse tells them apart, and
+# each reset is timed (`watch`); a router that couldn't be timed (the mini-router is untested)
+# gets the long wait.
 RESET_PULSE_WAIT = 1.2  # s until the dispensers have restarted: ~0.11 s at 8 MHz, ~0.9 s at 1 MHz
-ROUTER_BUSY_TIME = 17.5  # s after a reset before the router acts on the next: 2.1 s / ~16.8 s
+ROUTER_BUSY_TIME = 17.5  # s after a reset before the router acts on the next: ~16.8 s at 1 MHz
+ROUTER_BUSY_FAST = 3.5  # ...on a router seen to run at 8 MHz: 2.1 s
+FAST_PULSE = (0.08, 0.4)  # s from the command to the pulse on an 8 MHz router (at 1 MHz: 0.9)
 
 
 class RouterError(Exception):
@@ -70,7 +75,7 @@ class RouterSelect:
             except OSError as e2:
                 raise RouterError(f"cannot write to router at I2C address {self.address}: {e2}") from e2
 
-    def reset(self) -> None:
+    def reset(self, watch: Callable[[float], float | None] | None = None) -> None:
         """Reset the router and the dispensers; return once the dispensers have restarted.
 
         The router firmware (both boards) handles a reset in its main loop: re-init (which selects
@@ -80,18 +85,34 @@ class RouterSelect:
         it re-selects port 0 and restarts the dispensers. So a reset never goes out within
         ROUTER_BUSY_TIME of the last one, from any process (shared state file). Port selection
         works during the wait (it is interrupt-driven), so we only wait for the pulse.
+
+        `watch(seconds)`: called right after the command; returns how long the dispensers took to
+        restart, or None if they hadn't after `seconds`. If that shows an 8 MHz router, the next
+        reset only has to wait ROUTER_BUSY_FAST. Judged anew at every reset.
         """
         if self.state is not None:
-            last = self.state.load().get("reset_at")
+            saved = self.state.load()
+            last, busy = saved.get("reset_at"), saved.get("router_busy")
+            busy = ROUTER_BUSY_FAST if busy == ROUTER_BUSY_FAST else ROUTER_BUSY_TIME
             if isinstance(last, (int, float)):
-                wait = last + ROUTER_BUSY_TIME - time.time()
-                if 0 < wait <= ROUTER_BUSY_TIME:
+                wait = last + busy - time.time()
+                if 0 < wait <= busy:
                     log.info("router still busy with the last reset: waiting %.1f s", wait)
                     time.sleep(wait)
         self._write(CMD_RESET)
         if self.state is not None:
-            self.state.update(reset_at=time.time())
-        time.sleep(RESET_PULSE_WAIT)
+            self.state.update(reset_at=time.time(), router_busy=ROUTER_BUSY_TIME)
+        took = None
+        if watch is not None:
+            try:
+                took = watch(FAST_PULSE[1])
+            except RouterError as e:
+                log.warning("could not time the router's reset: %s", e)
+        if took is not None and FAST_PULSE[0] <= took <= FAST_PULSE[1]:
+            log.info("router runs at 8 MHz (reset pulse after %.2f s)", took)
+            if self.state is not None:
+                self.state.update(router_busy=ROUTER_BUSY_FAST)
+        time.sleep(RESET_PULSE_WAIT)  # also after `watch`: the others may take a moment longer
 
     def select(self, port: int) -> None:
         if 0 <= port < self.max_ports:

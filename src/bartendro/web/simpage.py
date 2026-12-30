@@ -42,8 +42,8 @@ class SimView:
         if event.get("type") != "pouring" or plan is None:
             return
         stage = plan.pre_pumps if event.get("stage") == 1 else plan.pumps
-        self._ticks_before = {i + 1: self.site.sim.ports[d.port].snapshot()["ticks"]
-                              for i, d in enumerate(bot.driver.dispensers)}
+        self._ticks_before = {d.index + 1: self.site.sim.ports[d.port].snapshot()["ticks"]
+                              for d in bot.driver.dispensers}
         self._pour_ml = dict(stage)
 
     def state(self) -> dict:
@@ -56,8 +56,8 @@ class SimView:
                                  for d in s.scalars(select(Dispenser))}
             self._bottles_version = version
         pumps = []
-        for i, d in enumerate(site.bot.driver.dispensers):
-            number = i + 1
+        for d in site.bot.driver.dispensers:
+            number = d.index + 1
             bottle, ticks_per_ml = self._bottles.get(number, ("", None))
             snap = site.sim.ports[d.port].snapshot()
             pour_ml = self._pour_ml.get(number)
@@ -73,9 +73,10 @@ def _simulated_pump(site: Site, number: int):
         raise HTTPException(404)
     if not site.sim_controls:
         raise HTTPException(403, "the simulator controls are switched off here")
-    if not 1 <= number <= site.bot.dispenser_count:
+    ports = {d.index + 1: d.port for d in site.bot.driver.dispensers}
+    if number not in ports:
         raise HTTPException(404, f"no dispenser #{number}")
-    return site.sim.ports[site.bot.driver.dispensers[number - 1].port]
+    return site.sim.ports[ports[number]]
 
 
 @router.get("/sim")

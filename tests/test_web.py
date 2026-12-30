@@ -881,3 +881,30 @@ def test_corner_shows_party_name_build_and_always_the_bartendro_logo(env):
     assert "bartendro-logo.png" in corner and "yurt.svg" not in corner
     assert corner.index("Yurt Weekend") < corner.index("2026-12-16 10:25")
     assert '<img class="party-art" src="/uploads/yurt.svg"' in page  # the party's logo: the banner
+
+
+OUT_TAG = '<span class="wide-only">Pump </span>#3 out</a>'
+
+
+def test_pages_with_a_missing_pump(env):
+    client, b, bus, _ = env
+    before = client.get("/").text + client.get("/menu/all").text
+    assert OUT_TAG not in before and "missing-pumps" not in client.get("/admin").text
+    assert "/api/shot/3\"" in client.get("/shots").text
+    unplugged = bus.ports.pop(2)
+    b.expected_dispensers = 15
+    client.post("/api/reset")
+    wait_idle(b)
+    menu = client.get("/menu/all").text  # not the list kept from before
+    assert OUT_TAG in menu and "data-follows-pumps" in menu and menu.count("drink-item") < before.count("drink-item")
+    shots = client.get("/shots").text
+    assert "/api/shot/3\"" not in shots and "/api/shot/4\"" in shots
+    admin = client.get("/admin").text
+    assert "Pump #3 is not answering" in admin and "/api/dispenser/3/run" not in admin
+    assert "/api/dispenser/4/run" in admin and "Clean left" in admin  # still a 15-pump bot
+    assert client.post("/api/dispenser/3", json={"ingredient": "Gin"}).status_code == 200  # its bottle can be set
+    assert client.post("/api/dispenser/3/test").status_code == 400
+    bus.ports[2] = unplugged
+    client.post("/api/reset")
+    wait_idle(b)
+    assert OUT_TAG not in client.get("/").text

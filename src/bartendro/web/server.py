@@ -106,7 +106,8 @@ def main(argv=None) -> int:
         with open_driver(device=hw.serial_device or None, i2c_bus=hw.i2c_bus, simulate=simulate,
                          status_led=hw.status_led, ports=ports) as driver:
             log.info("found %d dispenser(s)%s", driver.count(), " (simulated)" if simulate else "")
-            # a different number than the config's: bot.start() looks once more, then refuses to pour
+            # fewer than the config's: bot.start() looks once more, then leaves the missing ones out
+            # (a pump on every router port) or refuses to pour (see Bot._check_pumps)
             bot = Bot(driver, sessions, expected_dispensers=expected)
             bot.start()
             power = None

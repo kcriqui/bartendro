@@ -72,7 +72,7 @@ def drink_page(request: Request, drink_id: int, site: SiteDep):
 def shots(request: Request, site: SiteDep):
     with site.sessions() as s:
         dispensers = s.scalars(select(Dispenser).options(joinedload(Dispenser.ingredient)).where(
-            Dispenser.number <= site.bot.dispenser_count, Dispenser.ingredient_id.is_not(None))
+            Dispenser.number.in_(site.bot.pumps), Dispenser.ingredient_id.is_not(None))
             .order_by(Dispenser.number)).all()
         return site.page(request, "shots.html", dispensers=dispensers,
                          shot_size=int(site.kept().opts["shot_size"]))
