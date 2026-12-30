@@ -48,6 +48,10 @@ Pi's TX goes to all dispensers, only dispenser->Pi RX is switched. The Python co
 **Differences** (the mini-router never got the Aug 2013 router rewrite, Ray Lee's
 partyrobotics/bartendro#77, commits e9ef45f/d7578c6):
 - Ports 0-2 only (0=PD4, 1=PD3, 2=PD0). Selecting 3-14 is accepted but relays nothing.
+- **Those pins match only the first board (February 2013: jacks on PD3 and PD4).** The June 2013 schematic, the one in
+  `hardware/`, has the three jacks on PD3, PD5 and PD7: the same pins as ports 0-2 of the 15-port firmware. So that
+  board needs a `router-*.hex` image; with `mini-router.hex` only one jack (J2, as port 1) would work.
+  (From the schematics, 2026-12-30; not tried on a board.)
 - Echo: the router copies current pin levels on any pin change ("always echo"). The mini-router
   compares against a cached level per pin (pcint16/19/20) that only updates while that port is
   selected, so it can go stale -> missed edge -> inverted/garbled bytes.
@@ -64,6 +68,10 @@ noise that the 15-port router doesn't, suspect the echo scheme first. Fix: port 
 echo_dispenser()/echo_rpi() and the startup line init (~20 lines, 3-entry pin table); needs
 avr-gcc + an AVR ISP programmer, so only if testing shows problems. Kevin's board may not even run
 the repo's version of the firmware.
+
+**The RGB LED on the board isn't the firmware's on either router.** The Pi drives it, on both boards from the same pins:
+GPIO24 red, GPIO25 green, GPIO23 blue, each through a transistor. The router chip has no connection to it.
+`hw/status_led.py` shows the bot's state with it, like the old app.
 
 ## 15-port router on real hardware (2026-12-12)
 

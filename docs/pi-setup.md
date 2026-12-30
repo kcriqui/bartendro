@@ -241,8 +241,9 @@ like the 15-port router (same I2C address and commands), so everything above app
 .venv/bin/bartendro-hw --ports 3 -v discover
 ```
 
-- Port numbering: port 0 = PD4, 1 = PD3, 2 = PD0 on the AVR. Which connector that is isn't
-  marked in the firmware: plug one dispenser in, run `discover`, note the port it reports.
+- Port numbering depends on the board's age and its firmware
+  ([project-notes.md](project-notes.md#mini-router-3-port-vs-15-port-router-firmware-2026-10-01)): plug one dispenser in, run
+  `discover`, note the port it reports. If only one of the three jacks works, suspect the wrong image.
 - Its firmware still uses the pre-August-2013 way of relaying dispenser replies (only on a change
   against a remembered pin level), and it doesn't set the reply line at power-up. Expect a few
   "inconsistent, retrying" lines on the first port after a reset; discovery retries them. If

@@ -112,10 +112,10 @@ avrdude -c usbtiny -p m168p -B 8 -U lfuse:w:0xe2:m -U hfuse:w:0xd7:m
 Use `-p m168` if avrdude says so. Take the programmer off before fitting the Pi. Done on one router
 (ATmega168P, `router-20130601`) on 2026-12-30: both fuses verified, firmware unchanged.
 
-**Mini-router (3 ports):** the sources conflict. Party Robotics' notes say to use the same router
-image on both boards (`router-20130601.hex` at the time), and record it working. This repo also has
-separate mini-router source, and `mini-router.hex` came with the original files. Back up a working
-board before changing it.
+**Mini-router (3 ports):** it depends on the board. The June 2013 design (the one in `hardware/minirouter`) wires its
+jacks to the same chip pins as the first three ports of the 15-port router, so it takes a `router-*.hex` image. Party
+Robotics' notes say the same and record it working. `mini-router.hex` fits only the first board, from February
+2013. Back up a working board before changing it.
 
 ## Dispenser
 
@@ -127,8 +127,10 @@ dispenser does nothing.
 |---|---|
 | 4 | `dispenser-20210519.hex` (newest) or `dispenser-2016-10-11.hex` |
 | 3 | `dispenser-rev3.hex` |
+| 2 | `dispenser-v2-from-board.hex`, or `dispenser-v2-20130624.hex` (neither tested) |
 
-If you don't know the version, try a version 4 image. Solid white means it needs the other one.
+If you don't know the version, try a version 4 image. Solid white means it needs another one.
+Don't try the version 2 images to find out: they don't check the board, and version 3 and 4 boards use other pins.
 
 **The ID** is one byte in the first position of the EEPROM. It can be `01` to `FE` in hexadecimal.
 `00` and `FF` (blank) count as no ID and give solid red LEDs. **No two dispensers in a bot may have
