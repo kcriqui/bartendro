@@ -6,14 +6,24 @@ works with boards as they are.
 
 Collected in December 2026 from the instructions, scripts and firmware images Party Robotics and
 later owners used between 2013 and 2021, checked against the schematics in `hardware/` and the source
-in `firmware/`. **The Linux commands below are adapted from the Windows ones and have not been run
-on a board yet.**
+in `firmware/`. **The Linux commands below are adapted from the Windows ones. Reading a board and
+writing a dispenser ID were tried on a dispenser (ATmega168P) in December 2026; so was setting a router's
+fuses. Writing firmware wasn't.**
 
 ## What you need
 
 - An AVR ISP programmer. Everything here assumes a **USBtiny** (`-c usbtiny`).
 - `avrdude`: `sudo apt install avrdude`, or on Windows avrdude 6.3 or newer with the USBtiny driver.
   Avoid the old 6.1 build: it mishandles the extended fuse.
+- On Linux, permission to use the USBtiny without `sudo` (once, then plug it in again):
+
+  ```bash
+  echo 'SUBSYSTEM=="usb", ATTR{idVendor}=="1781", ATTR{idProduct}=="0c9f", MODE="0660", GROUP="plugdev", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/60-usbtiny.rules
+  sudo udevadm control --reload-rules
+  ```
+
+  To check it: `avrdude -c usbtiny -p m168 -B 8`. "Could not find USBtiny device" or a permission error means the
+  programmer isn't reachable; "device signature = 0x000000" means the programmer answers but no board does.
 - For dispensers, a pogo-pin adapter for the programming pads.
 - A firmware image from [`firmware/prebuilt/`](../firmware/prebuilt/README.md).
 
@@ -87,9 +97,20 @@ avrdude -c usbtiny -p m168 -B 8 -U lfuse:w:0xe2:m -U hfuse:w:0xd7:m -U efuse:w:0
 avrdude -c usbtiny -p m168 -B 8 -U flash:w:firmware/prebuilt/router-20210519.hex:i
 ```
 
-Many routers in the field still have the factory low fuse and run at 1 MHz. They work, and the Pi
+### A slow (1 MHz) router: set its fuses
+
+Some routers were made without setting the fuses and run at 1 MHz instead of 8. They work, and the Pi
 software allows for it ([project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12)),
-so don't reprogram one just for that.
+but resets are slow and more messages get garbled. **If you can get a programmer to one, fix it.** A low fuse
+that reads `0x62` is the sign (on the Pi, a Reset that takes about 17 s). The firmware stays as it is. With the
+Pi and every dispenser unplugged, back up the board (above), then:
+
+```bash
+avrdude -c usbtiny -p m168p -B 8 -U lfuse:w:0xe2:m -U hfuse:w:0xd7:m
+```
+
+Use `-p m168` if avrdude says so. Take the programmer off before fitting the Pi. Done on one router
+(ATmega168P, `router-20130601`) on 2026-12-30: both fuses verified, firmware unchanged.
 
 **Mini-router (3 ports):** the sources conflict. Party Robotics' notes say to use the same router
 image on both boards (`router-20130601.hex` at the time), and record it working. This repo also has

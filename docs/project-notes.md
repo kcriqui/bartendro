@@ -68,7 +68,7 @@ the repo's version of the firmware.
 ## 15-port router on real hardware (2026-12-12)
 
 First test on a real bot: Pi 4, 15-port router, two V3 dispenser boards (firmware v4) on ports 0
-and 1. Two findings, both handled in software because routers in the field can't be changed.
+and 1. Two findings, both handled in software because many routers in the field can't be changed.
 
 **The router runs at 1 MHz, not 8 MHz.** `firmware/router/Makefile` has no `fuses` target (the
 dispenser's sets lfuse 0xE2), so the ATmega168 keeps its factory CKDIV8 fuse and every firmware
@@ -79,9 +79,10 @@ afterwards - re-selecting port 0 and restarting the dispensers in the middle of 
 next). Assume any 15-port router may behave like this. (Not every one does: the programming
 scripts some owners use write the router's low fuse to 0xE2, i.e. 8 MHz. An older router, measured
 2026-12-30 in a 15-pump bot, does run at 8 MHz: reset pulse after 0.12 s, a second reset 3.5 s later
-acted on at once, no failed back-to-back I2C writes. Which firmware and
-fuses the desk router has is unconfirmed until it's read back with a programmer. The app's
-waits are only conservative on an 8 MHz router.) Both router builds in circulation (2013-06-01,
+acted on at once, no failed back-to-back I2C writes. The desk router was
+read with a programmer the same day: factory fuses 62 / DF / F9 and the 2013 image. Its fuses were then set to
+8 MHz, so the measurements here are from before that; how to fix another one:
+[programming-boards.md](programming-boards.md#a-slow-1-mhz-router-set-its-fuses).) Both router builds in circulation (2013-06-01,
 and a 2021 rebuild of this repo's `router.c`) are compiled for 8 MHz with the same delays: 1 ms,
 3 x 10 ms, 2 x 1000 ms. At 1 MHz those predict exactly what the desk router does: the reset pulse
 after ~0.9 s (100 ms of sync blinks + the 10 ms pulse, x8) and ~16 s busy (2 x 1000 ms, x8). So the

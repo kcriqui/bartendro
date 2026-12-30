@@ -48,7 +48,7 @@ dispenser LEDs ([project-notes.md](project-notes.md#dispenser-leds-2026-10-31)),
 
 The Python 3 app works with the boards exactly as they are - most bots can't be reflashed, so
 that stays the baseline. For bots whose owners can reflash them (at least 4 so far), a firmware
-rewrite could make them more reliable: the 15-port router runs at 1 MHz (CKDIV8 left set) and
+rewrite could make them more reliable: some 15-port routers run at 1 MHz (CKDIV8 left set; fixable with a programmer alone) and the router
 relays serial data bit by bit in interrupts, which garbles a few percent of packets and makes a
 reset block it for ~16 s ([project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12)).
 Ideas: run the router at 8 MHz (fuses), relay through hardware instead of pin-change interrupts,
