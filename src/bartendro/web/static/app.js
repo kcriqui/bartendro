@@ -169,9 +169,18 @@ const Bartendro = (() => {
   }
 
   // ------------------------------------------------------------ generic buttons
+  let confirmed = null;  // the button whose "are you sure?" was just answered yes
   document.addEventListener("click", async (e) => {
-    const confirmBtn = e.target.closest("[data-confirm]");
-    if (confirmBtn && !confirm(confirmBtn.dataset.confirm)) { e.preventDefault(); return; }
+    const asks = e.target.closest("[data-confirm]");
+    if (asks && asks !== confirmed) {
+      // Our own pop-up, not confirm(): a kiosk browser can have those switched off, and then the
+      // button did nothing at all and said nothing (Shut down on the bot's tablet, 2026-12-30).
+      e.preventDefault();
+      const label = asks.textContent.trim();
+      overlay({ title: label, text: asks.dataset.confirm, close: true, goLabel: label,
+                go: () => { confirmed = asks; asks.click(); confirmed = null; } });
+      return;
+    }
     const btn = e.target.closest("[data-post]");
     if (!btn) return;
     e.preventDefault();

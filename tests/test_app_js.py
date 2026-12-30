@@ -196,3 +196,12 @@ def test_the_menu_opens_again_when_a_reset_left_a_pump_out():
     left_out = {"msg": {**READY["msg"], "missing": [5]}}
     same, failed, ready = play({"msg": {**READY["msg"], "missing": []}}, error, left_out)
     assert "reloads" not in same and "reloads" not in failed and ready["reloads"] == 1
+
+
+def test_a_button_that_asks_first_works_without_the_browsers_own_pop_ups():
+    # Shut down did nothing on the bot's tablet: its kiosk browser never shows confirm()
+    asked, done, again, cancelled = play("tap", "go", "tap", "close")
+    assert asked["shown"] and asked["title"] == "Shut down" and asked["close"] and "posted" not in asked
+    assert done["posted"] == ["/api/pi/shut-down"] and not done["shown"]
+    assert again["shown"] and again["posted"] == done["posted"]  # it asks every time
+    assert not cancelled["shown"] and cancelled["posted"] == done["posted"]
