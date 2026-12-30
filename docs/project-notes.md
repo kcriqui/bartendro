@@ -86,10 +86,10 @@ and a 2021 rebuild of this repo's `router.c`) are compiled for 8 MHz with the sa
 3 x 10 ms, 2 x 1000 ms. At 1 MHz those predict exactly what the desk router does: the reset pulse
 after ~0.9 s (100 ms of sync blinks + the 10 ms pulse, x8) and ~16 s busy (2 x 1000 ms, x8). So the
 slow router is its fuse, left at the factory setting when the board was made, not the program. `RouterSelect.reset()` waits 1.2 s for the
-pulse and never sends a reset within 17.5 s of the last one, or 3.5 s on a router it has just seen
-to be fast (2026-12-30: it times how long the dispensers take to restart, see `Driver._watch_reset`;
-on that 15-pump bot a Reset with a pump missing went from 17 s to 3.5 s) (`ROUTER_BUSY_TIME`, shared across
-processes through `hw/state.py`). Resets are only really needed after a pump stall (a stalled
+pulse and never sends a reset within 17.5 s of the last one (`ROUTER_BUSY_TIME`, shared across
+processes through `hw/state.py`). Since 2026-12-30 each reset is timed by how soon a dispenser
+restarts (`Driver._watch_reset`), and after one that shows an 8 MHz router the wait is 3.5 s: on the
+15-pump bot, finding the pumps again went from 17 s to 3.5 s. Resets are only really needed after a pump stall (a stalled
 dispenser ignores everything until it restarts) and to find dispensers again without a power
 cycle, so `Driver.connect()` reuses the last discovery when the dispensers still answer a ping;
 before that, every `bartendro-hw` command and web app start reset the router.

@@ -8,8 +8,9 @@ comment (e.g. "discovery retries are now bounded").
 **Hardware (`hw/`)**
 - `protocol.py` - packet format, CRC16, 7-bit packing; must match `firmware/common/packet.h` and
   `pack7.c` byte for byte.
-- `router.py` - smbus2, I2C bus 1, address 4. Never resets within 17.5 s of the last reset (the
-  15-port router runs at 1 MHz and blocks ~16 s after one; see
+- `router.py` - smbus2, I2C bus 1, address 4. Never resets within 17.5 s of the last reset
+  (some 15-port routers run at 1 MHz and block ~16 s after one), or 3.5 s if that reset showed the
+  router to be fast (`Driver._watch_reset` times how soon a dispenser restarts; see
   [project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12)). `state.py` - a
   small file in /tmp shared by the web app and `bartendro-hw`: last reset time + last discovery.
   `status_led.py` - gpiozero, BCM 24/23/25 = board pins

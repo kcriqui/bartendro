@@ -253,8 +253,8 @@ like the 15-port router (same I2C address and commands), so everything above app
 ## What to check on real hardware
 
 - All dispensers found, in port order; no "ID CONFLICT" lines. Other `bartendro-hw` commands
-  reuse what `discover` found (no reset) if the dispensers still answer. A `discover` within ~17 s
-  of the last reset first waits ("router still busy"): the 15-port router runs at 1 MHz, see
+  reuse what `discover` found (no reset) if the dispensers still answer. A `discover` soon
+  after the last reset first waits ("router still busy"): 3.5 s, or 17.5 s on a slow (1 MHz) router, see
   [project-notes.md](project-notes.md#15-port-router-on-real-hardware-2026-12-12). Checked
   2026-12-12 on a 15-port router with 2 dispensers.
 - `commtest` (no motors): how many exchanges the router garbles (`--retries 3` = what the app
