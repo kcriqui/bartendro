@@ -172,12 +172,10 @@ class Driver:
         self.ser.timeout = self.timeout
         self.ser.write(b"\xff")
 
+        self._ask_versions()  # first: two empty jacks would look like two dispensers with one id
         self._handle_id_conflicts()
 
         if self.dispensers:
-            for i, d in enumerate(self.dispensers):
-                v = self.get_version(i)
-                d.version = max(DISPENSER_DEFAULT_VERSION, v)
             self._set_version()
             log.info("dispenser firmware: %s", ", ".join(f"#{i + 1} v{d.version}"
                                                          for i, d in enumerate(self.dispensers)))
@@ -234,6 +232,31 @@ class Driver:
                           + ", ".join(f"port {d.port} id {d.id:02X}" for d in found))
         return True
 
+    def _ask_versions(self) -> None:
+        """Note each dispenser's firmware version, and drop what isn't a dispenser. An empty
+        jack's open input can pick up our own '?' and pass for a dispenser with id 3F (seen on a
+        15-pump bot, 2026-12-30). It can't ACK a packet, though; v2 firmware can, even if it has
+        no version to give."""
+        real = []
+        for i, d in enumerate(self.dispensers):
+            version = self.get_version(i)
+            if version < 0 and not self._answers(i):
+                self._log_startup(f"port {d.port}: id {d.id:02X} doesn't answer commands: not a dispenser")
+                continue
+            d.version = max(DISPENSER_DEFAULT_VERSION, version)
+            real.append(d)
+        self._keep(real)
+
+    def _answers(self, i: int) -> bool:
+        return self._exchange(i, p.body32(self._id(i), p.PING, 0), reply=False, tries=None, quiet=True,
+                              ack_timeout=RESUME_PING_TIMEOUT) is not None
+
+    def _keep(self, dispensers: list[Dispenser]) -> None:
+        """Go on with these dispensers only, numbered from #1 again."""
+        self.dispensers = dispensers
+        for i, d in enumerate(self.dispensers):
+            d.index = i
+
     def _handle_id_conflicts(self) -> None:
         """Two dispensers with the same id can't be told apart: flag them (their LEDs
         show the conflict) and drop them, like the old driver did."""
@@ -246,9 +269,7 @@ class Driver:
             self._log_startup(f"ERROR: dispenser id {dup:02X} on ports {[d.port for d in same]}")
             self.id_conflicts.append((dup, [d.port for d in same]))
             self._send(same[0].index, p.body8(dup, p.ID_CONFLICT, 0))
-        self.dispensers = [d for d in self.dispensers if d.id not in dups]
-        for i, d in enumerate(self.dispensers):
-            d.index = i
+        self._keep([d for d in self.dispensers if d.id not in dups])
 
     # --------------------------------------------------------------- commands
 
@@ -317,7 +338,8 @@ class Driver:
 
     def get_version(self, i: int) -> int:
         # v2 firmware never answers: quiet, and a short wait for the reply
-        body = self._request(i, p.body8(self._id(i), p.GET_VERSION, 0), reply_timeout=0.1, quiet=True)
+        body = self._request(i, p.body8(self._id(i), p.GET_VERSION, 0), ack_timeout=RESUME_PING_TIMEOUT,
+                             reply_timeout=0.1, quiet=True)
         return _u16(body, 0) if body else -1
 
     def comm_test(self) -> bool:

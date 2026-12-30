@@ -71,7 +71,9 @@ comment (e.g. "discovery retries are now bounded").
   (after one more discovery), puts the bot in ERROR with what to do; no pours until a Reset
   finds things right. Pumps are numbered in the order found, so a missing one would otherwise
   shift every later pump to the next bottle. Without `dispensers` in the config the count isn't
-  checked. Discovery asks a port again if even one byte came back.
+  checked. Discovery asks a port again if even one byte came back. It then drops
+  whatever gives no firmware version and doesn't ACK a ping: an empty jack can echo the id query's
+  `?` and pass for a dispenser with id 3F (seen on a real bot, 2026-12-30).
   **Only a Reset clears ERROR / CURRENT_SENSE** (`Bot._fault`, 2026-12-15): cleaning, running a
   pump, a test pour and a level check are allowed on a bot that needs a reset, and afterwards it
   says so again (they used to end in READY). `bartendro-web --sim N` is a bot of its own: N

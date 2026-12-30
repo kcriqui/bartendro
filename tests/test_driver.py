@@ -87,6 +87,64 @@ def test_id_zero_is_ignored_and_duplicates_are_dropped():
     assert bus.ports[1].id_conflict or bus.ports[2].id_conflict
 
 
+class EmptyJack:
+    """A port with nothing plugged in, whose open input picks up what we send (real bot, 2026-12-30:
+    it answered the id query's '?', 3F, with 3F). `every`: it only picks up every n-th write."""
+    bus = None
+
+    def __init__(self, every=1):
+        self.every, self.writes = every, 0
+
+    def hear(self, data):
+        self.writes += 1
+        return data if self.writes % self.every == 0 else b""
+
+    def reset_line(self):
+        pass
+
+
+@pytest.mark.parametrize("empty", [0, 4, 14])
+def test_an_empty_jack_that_echoes_is_not_a_dispenser(empty):
+    bus = SimBus.with_dispensers(15)
+    bus.ports[empty] = EmptyJack()
+    d = make(bus)
+    assert [x.port for x in d.dispensers] == [i for i in range(15) if i != empty]
+    assert [x.index for x in d.dispensers] == list(range(14))
+    assert any(f"port {empty}: id 3F doesn't answer" in line for line in d.startup_log)
+    assert all(d.ping(i) for i in range(14))
+    assert all(x.led == "idle" for port, x in bus.ports.items() if port != empty)
+
+
+def test_empty_jacks_dont_look_like_dispensers_with_the_same_id():
+    # nor take a real dispenser that does have id 3F down with them
+    bus = SimBus({0: EmptyJack(), 1: SimDispenser(0x3F), 2: EmptyJack(), 3: SimDispenser(9, version=2)})
+    d = make(bus)
+    assert [(x.index, x.port, x.id, x.version) for x in d.dispensers] == [(0, 1, 0x3F, 3), (1, 3, 9, 2)]
+    assert d.id_conflicts == []
+    assert not bus.ports[1].id_conflict
+
+
+def test_only_empty_jacks_means_no_dispensers():
+    bus = SimBus({0: EmptyJack(), 1: EmptyJack(every=2)})
+    assert make(bus).dispensers == []
+
+
+def test_a_dispenser_that_loses_a_packet_or_two_is_kept():
+    # v2 gives no version, so only the ping shows it is there: two lost pings mustn't drop it
+    bus = SimBus.with_dispensers(2, version=2)
+    lost = []
+
+    def fault(data):
+        body = p.decode(data[2:])[1] if len(data) > 2 and data[:2] == b"\xff\xff" else b""
+        if body and body[1] == p.PING and len(lost) < 2:
+            lost.append(data)
+            return "lost"
+
+    bus.fault = fault
+    assert make(bus).count() == 2
+    assert len(lost) == 2
+
+
 def test_v2_firmware_has_no_version_reply():
     bus = SimBus.with_dispensers(2, version=2)
     assert make(bus).version == 2

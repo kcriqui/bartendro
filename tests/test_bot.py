@@ -450,6 +450,23 @@ def test_a_missing_pump_at_start_up_and_no_check_without_a_number(sessions):
     assert b.state is not State.ERROR
 
 
+def test_an_unplugged_pump_whose_jack_echoes_means_no_pours(sessions):
+    # real bot, 2026-12-30: pump #5 unplugged, its jack echoed the id query, and the bot said ready
+    class EmptyJack:
+        def hear(self, data):
+            return data
+
+        def reset_line(self):
+            pass
+
+    bus = SimBus({port: EmptyJack() if port == 4 else SimDispenser(port + 20) for port in range(15)})
+    driver = Driver(bus.serial, bus.router)
+    driver.discover()
+    b = Bot(driver, sessions, expected_dispensers=15)
+    b.start()
+    assert b.state is State.ERROR and "found 14 of 15 pumps: no answer from pump #5" in b.message
+
+
 def test_two_pumps_with_the_same_id_mean_no_pours(sessions):
     bus = SimBus({port: SimDispenser(7 if port in (4, 9) else port + 20) for port in range(15)})
     driver = Driver(bus.serial, bus.router)
