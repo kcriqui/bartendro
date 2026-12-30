@@ -55,6 +55,7 @@ Each step is useful by itself and can stop there.
 
 ### 0. Tools and a backup (nothing written to a board)
 
+- See [programming-boards.md](../programming-boards.md) for wiring, power warnings, fuses and images.
 - Install `gcc-avr`, `avr-libc` and `avrdude` on the PC (or the Pi).
 - A programmer: a USBasp or USBtiny (the old Makefiles use a USBtiny and an AVRISP mkII), or the
   Pi itself through GPIO pins (avrdude's `linuxgpio`, 6 jumper wires to the header).

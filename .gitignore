@@ -7,6 +7,7 @@
 *.o
 *.map
 *.hex
+!firmware/prebuilt/*.hex
 *.ar
 ui/logs
 dispenser/old

@@ -42,5 +42,7 @@ Public (`docs/`):
 - [docs/hosting.md](docs/hosting.md) - hosting a demo bot (TrueNAS + Tailscale Funnel), access log, `check_demo_log.py`
 - [docs/project-notes.md](docs/project-notes.md) - technical decisions and findings: touchscreens, mini-router firmware, bot database, robot art, Bar2D2, Pi performance, dispenser LEDs
 - [docs/pi-setup.md](docs/pi-setup.md) - setting up a real Pi, what to check on real hardware
+- [docs/programming-boards.md](docs/programming-boards.md) - flashing router / dispenser boards: images, fuses, dispenser IDs, power warnings, testing
+- [docs/building-a-bot.md](docs/building-a-bot.md) - B7 / B15 tube and cable lengths, torques, parts
 - [docs/plans/](docs/plans/) - approved plans
 - [Davids-ideas.md](Davids-ideas.md) - David's UI feedback checklist (backlog)
