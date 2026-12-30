@@ -181,3 +181,12 @@ def test_the_driver_times_the_routers_reset(tmp_path, monkeypatch, delay, first_
         assert all(0.1 <= t <= 0.3 for t in times)
     else:
         assert all(t is None or t < 0.08 for t in times)
+
+
+def test_a_router_is_only_fast_when_the_last_reset_showed_it(monkeypatch, tmp_path):
+    r, _clock = router_with_clock(monkeypatch, tmp_path, now=1000.0)
+    assert not r.fast and not RouterSelect().fast
+    r.reset(watch=lambda seconds: 0.12)
+    assert r.fast
+    r.reset(watch=lambda seconds: None)
+    assert not r.fast

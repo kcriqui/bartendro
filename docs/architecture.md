@@ -233,7 +233,8 @@ expected to fail (strict: fixing one means removing its mark).
   (`until_closed` in `web/site.py`); they only send, and with nothing to send they used to keep uvicorn from
   ever finishing its shutdown, so every restart on the Pi ran into systemd's 30 s and was killed.
   After uvicorn has shut down, `Bot.shutdown()` refuses new actions, gives a pour in progress
-  20 s to end and be logged, then tells every motor to stop. A pour still running after that is
+  20 s to end and be logged, then tells every motor to stop and sets the dispensers' LEDs to steady blue
+  (since 2026-12-30; `Bot._start` starts the idle fade again). A pour still running after that is
   left alone: its counts end by themselves, and stopping a pump part-way would leave it stuck.
   `server.py` takes over SIGTERM for this (uvicorn re-sends the signal that stopped it, which
   would end the process before any of it ran). `tests/test_shutdown.py` stops the real server.

@@ -683,6 +683,18 @@ def test_shutdown_waits_for_the_pour_then_nothing_new_starts(sessions, monkeypat
         b.reset()
 
 
+def test_the_leds_stand_still_when_the_app_stops_and_fade_again_when_it_starts(sessions, monkeypatch):
+    # The router's LED clock runs without the Pi: they used to go on fading after a shut down (2026-12-30).
+    monkeypatch.setattr(SimBus, "time_scale", 20.0)
+    b, bus = make_bot(sessions)
+    assert b.shutdown(wait=1)
+    assert {x.led for x in bus.ports.values()} == {"dispense"} and not bus.sync_on  # stopped at blue
+    again = Bot(b.driver, sessions)  # no discovery: the dispensers still answer, as after an update
+    again.start()
+    assert again.state is not State.ERROR
+    assert {x.led for x in bus.ports.values()} == {"idle"} and bus.sync_on
+
+
 def test_shutdown_stops_a_pump_running_without_a_count_but_not_one_mid_pour(sessions, monkeypatch):
     monkeypatch.setattr(SimBus, "time_scale", 20.0)
     b, bus = make_bot(sessions)

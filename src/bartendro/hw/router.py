@@ -119,6 +119,11 @@ class RouterSelect:
             self._write(port)
             time.sleep(0.01)
 
+    @property
+    def fast(self) -> bool:
+        """Was it seen to run at 8 MHz at the last reset? False: slow (1 MHz), or not known."""
+        return self.state is not None and self.state.load().get("router_busy") == ROUTER_BUSY_FAST
+
     def sync(self, on: bool) -> None:
         """LED sync line, used to start LED animations on all dispensers at once."""
         self._write(CMD_SYNC_ON if on else CMD_SYNC_OFF)

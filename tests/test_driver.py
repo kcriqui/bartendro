@@ -289,6 +289,27 @@ def test_led_broadcast_reaches_all():
     d.led_dispense()
     assert {x.led for x in bus.ports.values()} == {"dispense"}
     assert bus.sync_on
+    d.led_off()
+    assert {x.led for x in bus.ports.values()} == {"off"}
+    assert bus.sync_on  # without the clock they would stay lit in their last colour
+
+
+@pytest.mark.parametrize("hz, known_fast, off_by", [
+    (8e6, True, 0.1), (8e6, True, -0.1), (8e6, False, 0.02), (8e6, False, -0.02),
+    (1e6, False, 0.1), (1e6, False, -0.1)])
+def test_the_leds_stop_at_blue_at_either_router_speed(monkeypatch, hz, known_fast, off_by):
+    # The chips' clocks are only roughly right, and a fast router may not be known to be one.
+    bus = SimBus.with_dispensers(2)
+    d = make(bus)
+    on, now = [], [0.0]
+    monkeypatch.setattr(driver_mod.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(d.router, "fast", known_fast, raising=False)
+    monkeypatch.setattr(d.router, "sync", lambda x: on.append((x, now[0])))
+    d.led_not_running()
+    assert [x for x, _t in on] == [False, True, False]
+    steps = (on[2][1] - on[1][1]) / (10 * 9 * 1024 / (hz * (1 + off_by)))
+    red = abs(steps % 100 - 50) / 50  # firmware/dispenser/led.c: 50 steps red to blue, 50 back
+    assert red < 0.25
 
 
 def test_cli_simulated(capsys):

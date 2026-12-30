@@ -162,7 +162,8 @@ sudo systemctl restart bartendro-web        # after a git pull or a config chang
 If the router or dispensers don't answer at start-up (24 V still off), it tries again every 15 s.
 
 **Switching the bot off:** Admin > Dispensers > Power > Shut down, wait 30 s, then switch the power
-off. `install-service.sh` lets the app's user run `systemctl poweroff` and `systemctl reboot` as root
+off. The pumps' lights turn steady blue when the app stops, a few seconds before the Pi is ready. Steady blue
+means the power is on but the app isn't running: don't plug pumps in or out. `install-service.sh` lets the app's user run `systemctl poweroff` and `systemctl reboot` as root
 for this (`/etc/sudoers.d/bartendro-web`); on a Pi set up before 2026-12-19, run the script again.
 
 **Trying a full bot without one:** a second copy with 15 simulated pumps can run beside the real app,

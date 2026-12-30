@@ -555,6 +555,8 @@ class _SimSerial:
 class _SimRouter:
     """Stands in for hw/router.py's RouterSelect and the router firmware behind it."""
 
+    fast = True  # 8 MHz
+
     def __init__(self, bus: SimBus):
         self.bus = bus
 

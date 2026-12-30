@@ -91,12 +91,24 @@ New features, old commands kept as they are (so an old app still works with a v5
   measured rate, replacing several separate polls.
 - **Stall detection by ticks:** no tick for a while at high duty means a stall, alongside the
   current sense. Recover by stopping and backing off, without a router reset.
+- **LED colors from the Pi** (wanted, 2026-12-30): "show this color" and "fade to this color in N steps" for one
+  pump or all, without using up the 32 pattern segments, and a way to free those segments. The bus carries about 80
+  packets a second at most (9600 baud, 12 bytes each), so roughly 5 rounds of all 15 pumps a second: fades and
+  movement still have to run on the pumps. What today's firmware can already do:
+  [project-notes.md](../project-notes.md#dispenser-leds-2026-10-31).
 - `GET_VERSION` answers 5. Reverse, LEDs, liquid level and the saved tick count unchanged.
 
 Develop on one bench dispenser. Before any pump runs on it, Kevin's go-ahead, as always. The
 Python simulator (`hw/simulator.py`) gets the same v5 behaviour, so the app's tests cover it.
 
 ### 3. A bootloader for the dispensers
+
+This is the only way to update a pump through the router: the chip's programming pins aren't on the RJ45 jack, only
+serial, a reset signal and the LED clock (which the program reads; that reset isn't the chip's own).
+
+**There is room** (checked 2026-12-30): the chip has 16,384 bytes. With 2,048 for a bootloader, 14,336 are left; the
+version 4 images take about 10,100 and `dispenser-rev3.hex` 13,600. Sending 10 KB at 9600 baud takes at least 12 s,
+to one pump or, with a broadcast, to all of them at once.
 
 - A small bootloader (1–2 KB at the top of flash, chosen by the BOOTSZ/BOOTRST fuses) that
   listens on the dispenser bus. The app sends "enter bootloader" to one pump by id; that pump
@@ -146,6 +158,5 @@ Python simulator (`hw/simulator.py`) gets the same v5 behaviour, so the app's te
 ## Open questions
 
 - Which programmer to use (a USBasp is cheap, or the Pi's GPIO pins).
-- How much flash the current dispenser build leaves (step 0).
 - Whether the boards in the repo's `hardware/` match the router and V3 dispensers on the bots
   (pin map and headers).

@@ -65,6 +65,12 @@ START_ACK_TIMEOUT = 0.1
 FASTEST_TICKS_PER_SECOND = 40  # no pump turns faster (26-29 measured dry): n ticks last at least n / this
 RETRIES = 3  # tries per command: ~4% of exchanges with a reply fail on the 15-port router
 RESUME_PING_TIMEOUT = 0.2  # s: an ACK takes a few ms; a dispenser in id mode never sends one
+# How long the "dispense" LEDs take to fade from red to blue: 50 steps of 10 sync toggles, one per
+# 9 x 1024 clock cycles (firmware/router/router.c, dispenser/led.c), so 0.58 s at 8 MHz.
+LED_TO_BLUE = 50 * 10 * 9 * 1024 / 8e6
+# ...on a router not known to be fast. 7 x as long, not 8 x: at 1 MHz that is 7/8 of the way, and
+# on a fast router after all it is 3.5 rounds, which ends at blue too.
+LED_TO_BLUE_SLOW = 7 * LED_TO_BLUE
 DISCOVERY_RETRIES = 5  # the old code retried forever on garbled id replies
 
 
@@ -407,20 +413,30 @@ class Driver:
     def pattern_finish(self, i: int) -> bool:
         return self._send(i, p.body8(self._id(i), p.PATTERN_FINISH, 0))
 
-    # LEDs: broadcast with the sync line low, then raise it so all start together.
-    def _led(self, ptype: int, resync: bool = True) -> bool:
+    # LEDs: broadcast with the sync line low, then raise it so all start together. That goes for
+    # "off" too: a dispenser only changes its LEDs on a tick of the sync line, so with the line
+    # stopped they stay lit in whatever colour they had.
+    def _led(self, ptype: int) -> bool:
         self.router.sync(False)
         # Broadcasts get no ACK: send twice, as ~1% of packets reach the dispensers garbled.
         ok = self._broadcast(p.body8(p.DEST_BROADCAST, ptype, 0))
         time.sleep(0.005)
         ok = self._broadcast(p.body8(p.DEST_BROADCAST, ptype, 0)) and ok
-        if resync:
-            time.sleep(0.01)
-            self.router.sync(True)
+        time.sleep(0.01)
+        self.router.sync(True)
         return ok
 
     def led_off(self) -> bool:
-        return self._led(p.LED_OFF, resync=False)
+        return self._led(p.LED_OFF)
+
+    def led_not_running(self) -> bool:
+        """Steady blue, as after power-on: there is power, but nobody is in charge. No pattern does
+        that, so stop the clock when a fade gets to blue; the router and the dispensers then stay
+        like that without us. Takes 0.6 s, or 4 s on a slow (1 MHz) router."""
+        ok = self._led(p.LED_DISPENSE)
+        time.sleep(LED_TO_BLUE if self.router.fast else LED_TO_BLUE_SLOW)
+        self.router.sync(False)
+        return ok
 
     def led_idle(self) -> bool:
         return self._led(p.LED_IDLE)

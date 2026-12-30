@@ -240,7 +240,12 @@ choice**: fast enough, and the bots need no screen, so the kiosk estimates below
 Each dispenser has an RGB LED driven by its own firmware (`firmware/dispenser/led.c`), with five
 built-in patterns: idle (red -> green -> blue, ~1 s each), pouring (red <-> blue), drink done (green
 pulse), clean (purple / orange), stalled (fast red blink, set by the dispenser itself). Animation
-steps come from the router's sync line: one step per 10 toggles of 1.024 ms = ~10 ms.
+steps come from the router's sync line: one step per 10 toggles of 1.15 ms = ~12 ms
+(8x longer on a 1 MHz router; the comment in `defs.h` says 1.024, but the timer counts 9, not 8). The router makes that
+clock itself; the Pi only switches it on and off (off at power-on). So the LEDs go on fading after the Pi has shut
+down, and no LED command, not even "off", shows until the clock runs: when
+the app stops it starts the red-to-blue "pouring" fade and stops the clock at blue. Steady blue is also what the
+dispensers show at power-on until the app finds them.
 
 Like the old app, we send every LED command to all dispensers at once, so during a pour all 15
 show "pouring", even the ones not in the drink. What the firmware also allows (no reflashing):
@@ -253,6 +258,13 @@ show "pouring", even the ones not in the drink. What the firmware also allows (n
   so set them once after discovery (and again after a Reset).
 - Per-dispenser commands don't resync the sync line, so those dispensers' fades may drift out of
   step. Sending "done" mid-pour adds one packet to the pour loop - time it on a real bot.
+
+- **Movement across the bot** (2026-12-30, not tried): give each pump the same pattern starting at a different point,
+  then start them together: waves, chases, a rainbow running along the pumps. There are 4 patterns the Pi can start
+  (idle, pouring, done, clean), so a custom one takes the place of one of those until the power is off. A router
+  reset doesn't clear them. All four LEDs of a pump always show the same color.
+- **Any color at any moment** isn't possible with this firmware: it has no "show this color" command
+  ([firmware plan](plans/2026-12-12-router-and-dispenser-firmware.md), step 2).
 
 Kevin was interested ("could we make the active dispensers look different while dispensing?"); the
 simulator page (`/sim`) came first so it can be built and seen without hardware. Not started.

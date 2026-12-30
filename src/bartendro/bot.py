@@ -418,7 +418,9 @@ class Bot:
                 self.driver.stop(i)
             except Exception:
                 log.exception("could not stop pump #%d", i + 1)
-        self._safe_led_idle()
+        # Steady blue, so everyone can see that Bartendro isn't running but the power is on. The router
+        # keeps the LED clock going without us, so the idle fade would go on as long as there is power.
+        self._safe_led(self.driver.led_not_running)
         log.info("stopped: no pump is running")
         return True
 
@@ -580,7 +582,9 @@ class Bot:
         # On real hardware the dispensers aren't reset at start-up when they still answer (it
         # saves the router's 17 s), so what a copy that was killed left behind is still there:
         # a pump on a count (wait for it: stopping it would leave it stuck), or one running
-        # with no count at all (old-style cleaning), which nothing else would ever stop.
+        # with no count at all (old-style cleaning), which nothing else would ever stop. Their
+        # LEDs still stand still too, from shutdown().
+        self._safe_led_idle()
         self._check_pumps(wait=START_WAIT)
         for i in self.driver.indexes():
             self.driver.stop(i)
@@ -631,8 +635,11 @@ class Bot:
                        for dup, ports in self.driver.id_conflicts)
 
     def _safe_led_idle(self) -> None:
+        self._safe_led(self.driver.led_idle)
+
+    def _safe_led(self, show) -> None:
         try:
-            self.driver.led_idle()
+            show()
         except Exception:
             log.exception("could not reset the dispenser LEDs")
 
