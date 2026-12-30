@@ -184,16 +184,30 @@ def api_set_dispenser(number: int, req: PumpRequest, site: SiteDep):
             d.ingredient = ing
         else:
             d.ingredient = None
-        d.ticks_per_ml = ticks_per_ml_from_page(req.ticks_per_ml)
+        per_ml = ticks_per_ml_from_page(req.ticks_per_ml)
+        if per_ml != d.ticks_per_ml:  # not when only the bottle changed
+            d.ticks_per_ml, d.replaced = per_ml, False
         s.commit()
         # what the pump's card shows next: the drinks this bottle is in, and the size of the menu
         makeable = site.kept().menu  # read again here (the bottles just changed), ready for the next page
         makes = drinks_using(makeable, d.ingredient) if d.ingredient else []
         result = {"ingredient": d.ingredient.name if d.ingredient else "", "makes": len(makes),
                   "drinks": [{"id": drink_id, "name": drink_name} for drink_id, drink_name in makes],
-                  "menu": len(makeable)}
+                  "menu": len(makeable), "replaced": bool(d.replaced)}
     site.recheck_soon()
     return result
+
+
+@router.post("/api/dispenser/{number}/keep-calibration")
+def api_keep_calibration(number: int, site: SiteDep):
+    """The stand-in calibration of a replaced pump will do: stop mentioning it."""
+    with site.sessions() as s:
+        d = s.get(Dispenser, number)
+        if d is None:
+            raise CantPourError(f"no dispenser #{number}")
+        d.replaced = False
+        s.commit()
+    return {"ok": True}
 
 
 @router.post("/api/dispenser/{number}/test", status_code=202)

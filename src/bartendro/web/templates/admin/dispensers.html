@@ -37,6 +37,10 @@
               data-confirm="Clean pump {{ d.number }}? Take its hose out of the bottle and put it in cleaning solution first - the pump runs for about 12 s{% if opts.calibrate_when_cleaning %} and measures its speed{% endif %}.">Clean</button>
     </div>
     {% endif %}
+    {% if d.replaced %}
+    <div class="pump-new"><b>Replaced.</b> It pours with the other pumps' average setting. Calibrate it when you can.
+      <button type="button" class="btn small plain">Keep this setting</button></div>
+    {% endif %}
     {% if d.ticks_per_ml %}{# flow calibration isn't used (ratios matter); only shown if one was set #}
     <label class="muted">ticks/ml <input class="pump-cal short" inputmode="decimal" value="{{ d.ticks_per_ml }}" placeholder="2.78"></label>
     {% endif %}

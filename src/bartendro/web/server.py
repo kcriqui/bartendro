@@ -108,7 +108,7 @@ def main(argv=None) -> int:
             log.info("found %d dispenser(s)%s", driver.count(), " (simulated)" if simulate else "")
             # fewer than the config's: bot.start() looks once more, then leaves the missing ones out
             # (a pump on every router port) or refuses to pour (see Bot._check_pumps)
-            bot = Bot(driver, sessions, expected_dispensers=expected)
+            bot = Bot(driver, sessions, expected_dispensers=expected, note_replaced=not simulate)
             bot.start()
             power = None
             if not simulate:

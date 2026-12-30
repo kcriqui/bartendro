@@ -908,3 +908,26 @@ def test_pages_with_a_missing_pump(env):
     client.post("/api/reset")
     wait_idle(b)
     assert OUT_TAG not in client.get("/").text
+
+
+def test_admin_says_a_pump_was_replaced_until_it_is_calibrated_or_kept(env):
+    client, _b, _bus, sessions = env
+
+    def mark():
+        with sessions() as s:
+            for n in (2, 3):
+                d = s.get(Dispenser, n) or Dispenser(number=n)
+                s.add(d)
+                d.ticks_per_ml, d.replaced = 3.02, True
+            s.commit()
+    assert "pump-new" not in client.get("/admin").text
+    mark()
+    assert client.get("/admin").text.count("pump-new") == 2
+    r = client.post("/api/dispenser/2", json={"ingredient": "Orange Juice", "ticks_per_ml": 3.02}).json()
+    assert r["replaced"]  # another bottle isn't a calibration
+    r = client.post("/api/dispenser/2", json={"ingredient": "Orange Juice", "ticks_per_ml": 3.2}).json()
+    assert not r["replaced"] and client.get("/admin").text.count("pump-new") == 1
+    assert client.post("/api/dispenser/3/keep-calibration").status_code == 200
+    page = client.get("/admin").text
+    assert "pump-new" not in page and 'value="3.02"' in page  # kept, and no longer mentioned
+    assert client.post("/api/dispenser/99/keep-calibration").status_code == 400

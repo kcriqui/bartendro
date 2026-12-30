@@ -434,6 +434,88 @@ def make_15_pump_bot(sessions, bus):
     return b
 
 
+def calibrated_bot(sessions, bus):
+    """15 pumps, seen once; #1-#14 calibrated at 3.01-3.14, #15 not."""
+    b = make_15_pump_bot(sessions, bus)
+    with sessions() as s:
+        for n in range(1, 15):
+            d = s.get(Dispenser, n)
+            d.ticks_per_ml, d.speeds = 3 + n / 100, f'{{"255": {n}}}'
+        s.commit()
+    return b
+
+
+def saved(sessions, n):
+    with sessions() as s:
+        d = s.get(Dispenser, n)
+        return d.pump_id, d.ticks_per_ml, d.speeds, d.replaced
+
+
+def test_a_replaced_pump_gets_the_others_average_and_says_so_until_calibrated(sessions, caplog):
+    # It used to pour with the old pump's calibration, and nothing said so (2026-12-30).
+    bus = SimBus.with_dispensers(15)
+    calibrated_bot(sessions, bus)
+    with sessions() as s:
+        bottle = s.get(Dispenser, 5).ingredient_id
+    old = bus.ports[4].id
+    bus.ports[4] = SimDispenser(0x77)
+    make_15_pump_bot(sessions, bus)
+    average = round(sum(3 + n / 100 for n in range(1, 15) if n != 5) / 13, 2)
+    assert saved(sessions, 5) == (0x77, average, None, True)
+    assert f"pump #5 was replaced: id 77, was {old:02X} (calibration 3.05" in caplog.text  # to put it back by hand
+    assert saved(sessions, 4) == (bus.ports[3].id, 3.04, '{"255": 4}', False)
+    with sessions() as s:
+        assert s.get(Dispenser, 5).ingredient_id == bottle
+        s.get(Dispenser, 5).ticks_per_ml = 3.33
+        s.commit()
+    make_15_pump_bot(sessions, bus)  # the same pumps again: nothing to do
+    assert saved(sessions, 5) == (0x77, 3.33, None, True)
+
+
+def test_a_reset_notices_a_replaced_pump_too(sessions):
+    bus = SimBus.with_dispensers(15)
+    b = calibrated_bot(sessions, bus)
+    bus.ports[4] = SimDispenser(0x77)
+    b.reset()
+    assert b.state is not State.ERROR and saved(sessions, 5)[0] == 0x77 and saved(sessions, 5)[3]
+
+
+def test_two_pumps_that_changed_places_keep_their_own_calibration(sessions):
+    bus = SimBus.with_dispensers(15)
+    calibrated_bot(sessions, bus)
+    ids = bus.ports[8].id, bus.ports[9].id
+    bus.ports[8], bus.ports[9] = SimDispenser(ids[1]), SimDispenser(ids[0])
+    make_15_pump_bot(sessions, bus)
+    assert saved(sessions, 9) == (ids[1], 3.10, '{"255": 10}', False)
+    assert saved(sessions, 10) == (ids[0], 3.09, '{"255": 9}', False)
+
+
+def test_a_missing_pump_or_simulated_ones_dont_look_like_replaced_pumps(sessions):
+    bus = SimBus.with_dispensers(15)
+    calibrated_bot(sessions, bus)
+    before = [saved(sessions, n) for n in range(1, 16)]
+    pump3 = bus.ports.pop(2)
+    make_15_pump_bot(sessions, bus)
+    assert [saved(sessions, n) for n in range(1, 16)] == before
+    bus.ports[2] = pump3
+    make_15_pump_bot(sessions, bus)
+    assert [saved(sessions, n) for n in range(1, 16)] == before
+    bus.ports.pop(2)
+    for expected, note in ((None, True), (15, False)):  # numbered in the order found; simulated
+        driver = Driver(bus.serial, bus.router)
+        driver.discover()
+        Bot(driver, sessions, expected_dispensers=expected, note_replaced=note).start()
+        assert [saved(sessions, n) for n in range(1, 16)] == before
+
+
+def test_a_replaced_pump_on_a_bot_nobody_calibrated_needs_no_calibration(sessions):
+    bus = SimBus.with_dispensers(15)
+    make_15_pump_bot(sessions, bus)
+    bus.ports[4] = SimDispenser(0x77)
+    make_15_pump_bot(sessions, bus)
+    assert saved(sessions, 5) == (0x77, None, None, False)
+
+
 def test_a_missing_pump_is_left_out_and_the_others_keep_their_bottles(sessions):
     # A broken pump mustn't end the party, nor give #4's bottle to the drinks with #3's.
     bus = SimBus.with_dispensers(15)

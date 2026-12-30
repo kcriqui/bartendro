@@ -126,6 +126,11 @@ answer (a loose cable, a broken board) depends on the router:
 If a pump fails while pouring, the bot stops with an error. Press Reset: it looks for the pumps
 again and carries on without the broken one. If a broken pump still answers, unplug it first.
 
+**Replacing a pump:** switch the power off (never plug a dispenser in or out with it on), swap it,
+switch on. The bot pours right away, using the average calibration of its other pumps for the new
+one. Admin > Dispensers shows "Replaced" on that pump until you calibrate it or press "Keep this
+setting". The old pump's calibration and speeds are written to the log (Admin > Log).
+
 Back the database up with `.venv/bin/bartendro-db backup /some/where/bartendro.db`, also while the
 bot is running. Don't copy the file itself: its last changes may still be in `bartendro.db-wal`.
 

@@ -23,6 +23,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -201,6 +202,10 @@ class Dispenser(Base):
     # cleaning, blended with earlier measurements); None = not measured, pours use the default curve
     speeds: Mapped[str | None] = mapped_column(Text)
     speeds_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # Only to notice that a pump was replaced (Bot._note_replaced): the id of the one that was here
+    # at the last start, and whether its calibration is still a stand-in (the others' average)
+    pump_id: Mapped[int | None] = mapped_column(Integer)
+    replaced: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     ingredient: Mapped[Ingredient | None] = relationship()
 

@@ -78,7 +78,9 @@ async def save_dispensers(request: Request, site: SiteDep):
             s.add(d)
             ing = form.get(f"ingredient{n}", "")
             d.ingredient_id = int(ing) if ing else None
-            d.ticks_per_ml = ticks_per_ml_from_page(field(form, f"cal{n}"))
+            per_ml = ticks_per_ml_from_page(field(form, f"cal{n}"))
+            if per_ml != d.ticks_per_ml:
+                d.ticks_per_ml, d.replaced = per_ml, False
         s.commit()
     site.recheck_soon()
     return RedirectResponse("/admin", status_code=303)

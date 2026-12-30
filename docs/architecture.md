@@ -49,6 +49,13 @@ comment (e.g. "discovery retries are now bounded").
   commands otherwise. Reverse (Empty line) is refused / hidden on v2, as the old app hid it.
   `driver.version` follows #1 (status LED colours, bartendro-hw). The saved discovery keeps
   [port, id, version].
+  **Replaced pumps** (2026-12-30): `Bot._note_replaced()`, at the end of every pump check, compares
+  each pump's id with the last one seen on its number (`dispenser.pump_id`, migration 0009). A new
+  id: the old calibration and speeds are dropped (written to the log), the average `ticks_per_ml`
+  of the bot's other calibrated pumps is used, and `dispenser.replaced` shows a note on Admin >
+  Dispensers until a new value is saved or "Keep this setting" is pressed. It never stops pours. A
+  pump that only moved here from another number keeps its own values. Skipped for simulated pumps,
+  and when pumps are numbered in the order found and not all of the expected ones are there.
   **Retries** (2026-12-12): every command goes through `_exchange` (up to `RETRIES` = 3 tries;
   each failed try logged at DEBUG, running out of tries at ERROR). Commands that start a motor go
   through `_send_start`: resent only if the dispenser said our packet arrived garbled, or (tick

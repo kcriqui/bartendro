@@ -417,6 +417,7 @@ const Bartendro = (() => {
   function pumpCards() {  // bottle / calibration saved as soon as they change
     for (const card of document.querySelectorAll(".pump")) {
       const n = card.dataset.pump, bottle = card.querySelector(".pump-bottle"), cal = card.querySelector(".pump-cal");
+      const isNew = card.querySelector(".pump-new");  // "Replaced. ..."
       let last = bottle.value;
       async function save() {
         try {
@@ -433,12 +434,16 @@ const Bartendro = (() => {
             ul.appendChild(document.createElement("li")).appendChild(a);
           }
           $("#menu-count").textContent = data.menu;
+          if (isNew && !data.replaced) isNew.hidden = true;  // calibrated now
           card.classList.add("saved");
           setTimeout(() => card.classList.remove("saved"), 1500);
         } catch (err) { toast(err.message); bottle.value = last; }
       }
       bottle.addEventListener("change", save);
       if (cal) cal.addEventListener("change", save);
+      if (isNew) isNew.querySelector("button").addEventListener("click", async () => {
+        try { await post(`/api/dispenser/${n}/keep-calibration`); isNew.hidden = true; } catch (err) { toast(err.message); }
+      });
     }
   }
 

@@ -183,7 +183,8 @@ def _dispenser_for(have: Stock, ingredient: Ingredient) -> int:
 
 
 class Bot:
-    def __init__(self, driver, sessions: sessionmaker[Session], expected_dispensers: int | None = None):
+    def __init__(self, driver, sessions: sessionmaker[Session], expected_dispensers: int | None = None,
+                 note_replaced: bool = True):
         self.driver = driver
         self.sessions = sessions
         self.changes = Changes(sessions)  # tells the web app when to read its drink lists again
@@ -192,6 +193,7 @@ class Bot:
         # With fewer pumps than ports nothing says which one is missing: they are numbered in the
         # order found, every pump after it would get the next bottle, so the bot refuses to pour.
         self.expected_dispensers = expected_dispensers
+        self.note_replaced = note_replaced  # off for simulated pumps: a bot's real calibrations aren't theirs
         self._left_out: list[int] = []  # the missing pumps already looked for twice
         self.state = State.STARTING
         self.message = ""
@@ -615,6 +617,53 @@ class Bot:
             # the dispenser firmware keeps an unfinished count through the router's reset
             raise DriverError(f"pump {_pump_list(stuck)} was stopped part-way through a pour and can't "
                               "pour right again until Bartendro has been switched off and on")
+        try:
+            self._note_replaced()
+        except Exception:  # the pumps are fine: no reason not to pour
+            log.exception("could not check for replaced pumps")
+
+    def _note_replaced(self) -> None:
+        """Is there another pump on a number than at the last start? Its bottle stays, but the
+        calibration and speeds were the old pump's. One that only moved here from another number
+        brings its own along. A new one gets the average calibration of the bot's others (they are
+        alike, and all off the built-in value in the same direction), marked `replaced` until
+        someone calibrates it. What is dropped goes in the log."""
+        driver = self.driver
+        # numbered in the order found, with nothing to say how many there should be: a missing
+        # pump would make every later one look replaced
+        if not self.note_replaced or not (driver.by_port or driver.count() == self.expected_dispensers):
+            return
+        with self.sessions() as s:
+            rows = {d.number: d for d in s.scalars(select(Dispenser))}
+            before = {d.pump_id: (d.number, d.ticks_per_ml, d.speeds, d.speeds_at, d.replaced)
+                      for d in rows.values() if d.pump_id is not None}
+            new = []
+            for pump in driver.dispensers:
+                number = pump.index + 1
+                d = rows.get(number)
+                if d is None:
+                    d = rows[number] = Dispenser(number=number)
+                    s.add(d)
+                if d.pump_id == pump.id:
+                    continue
+                if d.pump_id is not None:
+                    if pump.id in before:
+                        came_from, d.ticks_per_ml, d.speeds, d.speeds_at, d.replaced = before[pump.id]
+                        log.warning("pump #%d is the one that was #%d: it keeps its calibration", number, came_from)
+                    else:
+                        log.warning("pump #%d was replaced: id %02X, was %02X (calibration %s ticks/ml, speeds %s)",
+                                    number, pump.id, d.pump_id, d.ticks_per_ml, d.speeds)
+                        d.ticks_per_ml = d.speeds = d.speeds_at = None
+                        d.replaced = False
+                        new.append(d)
+                d.pump_id = pump.id
+            others = [d.ticks_per_ml for d in rows.values()
+                      if d.ticks_per_ml and not d.replaced and valid_ticks_per_ml(d.ticks_per_ml)]
+            for d in new if others else []:  # none calibrated: then this one needn't be either
+                d.ticks_per_ml, d.replaced = round(sum(others) / len(others), 2), True
+                log.info("pump #%d: %s ticks/ml, the others' average, until it is calibrated", d.number, d.ticks_per_ml)
+            if s.new or s.dirty:
+                s.commit()
 
     def _wrong_count(self, expected: int) -> str:
         """The ERROR message for a bot that found more or fewer pumps than its config says."""
