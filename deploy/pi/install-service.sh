@@ -41,7 +41,7 @@ pkill -u "$RUN_AS" -f "^[^ ]*python[^ ]* [^ ]*/bartendro-web" 2>/dev/null && ech
 cat > "$UNIT" <<EOF
 [Unit]
 Description=Bartendro web app
-After=network.target
+# not After=network.target: the app needs no network to start, and waiting for it cost ~5 s at boot
 StartLimitIntervalSec=0
 
 [Service]
