@@ -298,6 +298,10 @@ expected to fail (strict: fixing one means removing its mark).
 - **Access log:** `--access-log FILE` writes one JSON line per request / WebSocket (rotated 5 MB x
   5); the container's own health check isn't logged.
 
+**Level test** (2026-12-30, `/admin/levels`): the page asks `/api/levels/read` for a new set of readings about
+every 1.5 s while it is on screen. `Bot.read_levels()` changes no bottle's level and not the bot's state, and lets go of the bot's
+lock after every pump, so someone ordering a drink meanwhile isn't told the bot is busy.
+
 ## Speed and cores (2026-10-02)
 
 - Guest pages ~6 ms on Kevin's Ryzen 9 7945HX (was ~37 ms). A Pi 4 is maybe 8-10x slower than that

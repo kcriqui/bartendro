@@ -21,6 +21,7 @@ import json
 import logging
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -278,6 +279,36 @@ class Bot:
 
     def check_levels(self, background: bool = False) -> None:
         self._run(self._check, background=background, allow_broken=True)
+
+    def read_levels(self) -> dict[int, int | None]:
+        """What every pump's level sensor reads right now, {pump number: 0-1023, None = no answer},
+        for the level test page: whether the sensors are switched on or not, and without changing
+        a bottle's level or the bot's state. The lock is let go after every pump, so that a guest
+        never finds the bot busy because someone is watching the levels."""
+        @contextmanager
+        def bus():
+            if self._closing or not self._lock.acquire(timeout=LOCK_WAIT):
+                raise BusyError("Bartendro is busy - the levels are read again when it's done")
+            try:
+                yield
+            finally:
+                self._lock.release()
+
+        levels: dict[int, int | None] = {}
+        with bus():
+            self.driver.update_liquid_levels()
+            time.sleep(0.01)  # the dispensers measure
+            pumps = list(self.driver.indexes())
+        for i in pumps:
+            level = -1
+            for _try in range(2):  # the router garbles a packet now and then
+                with bus():
+                    level = self.driver.get_liquid_level(i, quick=True) if i in self.driver.indexes() else -1
+                time.sleep(0.001)  # let whoever is waiting for the lock have it
+                if level >= 0:
+                    break
+            levels[i + 1] = level if level >= 0 else None
+        return levels
 
     def plan_drink(self, drink_id: int, size_ml: float | None = None, strength: int = 0,
                    tartness: int = 0) -> Plan:
@@ -693,7 +724,7 @@ class Bot:
             log.exception("could not reset the dispenser LEDs")
 
     def _led_idle_if_free(self) -> None:
-        if self._lock.acquire(blocking=False):
+        if self._lock.acquire(timeout=LOCK_WAIT):  # not at once: read_levels() has it for moments
             try:
                 self.driver.led_idle()
             finally:

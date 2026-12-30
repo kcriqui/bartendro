@@ -163,6 +163,23 @@ def test_shot_test_run_clean_reset(env):
     assert client.post("/api/reset").json()["state"] == "ready"
 
 
+def test_level_test_page(env, caplog):
+    client, b, bus, _ = env
+    page = client.get("/admin/levels").text
+    assert page.count("<tr data-pump=") == 15
+    assert 'href="/admin/levels"' in client.get("/admin").text
+    bus.ports[2].level = 77
+    levels = client.post("/api/levels/read").json()["levels"]
+    assert len(levels) == 15 and levels["3"] == 77 and levels["1"] == 200
+    with caplog.at_level("INFO", logger="bartendro"):
+        r = client.post("/api/levels/note", json={"note": "pump 3\n at 5 cm"})
+    assert r.json()["levels"]["3"] == 77
+    assert "level test, pump 3 at 5 cm: #1 200, #2 200, #3 77" in caplog.text
+    assert client.post("/api/levels/note", json={"note": "x" * 201}).status_code == 422
+    with b._lock:  # pouring
+        assert client.post("/api/levels/read").status_code == 409
+
+
 def test_admin_dispensers_save(env):
     client, b, _, sessions = env
     form = {f"ingredient{n}": "" for n in range(1, 16)}

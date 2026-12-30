@@ -1,3 +1,4 @@
+import contextlib
 import json
 import threading
 import time
@@ -5,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, func, select
 
 from bartendro import bot as bot_mod
 from bartendro.bot import Bot, BusyError, CantPourError, State
@@ -302,6 +303,48 @@ def test_liquid_levels(sessions):
         d.level = 10
     b.check_levels()
     assert b.state is State.HARD_OUT
+
+
+def test_read_levels_changes_nothing_and_skips_a_silent_pump(sessions, caplog):
+    # the level test page: works with the sensors option off, whatever the bot's state
+    bus = SimBus({i: SimDispenser(i + 1, level=60 + i) for i in range(15)})
+    b, _ = make_bot(sessions, bus)
+    events = []
+    b.subscribe(events.append)
+    assert b.read_levels() == {n: 59 + n for n in range(1, 16)}
+    bus.ports[3].level = 300
+    b._fail(State.ERROR, "broken")
+    events.clear()
+    caplog.clear()
+    del bus.ports[6]  # stops answering
+    levels = b.read_levels()
+    assert levels[4] == 300 and levels[7] is None and levels[8] == 67
+    assert b.state is State.ERROR and not events and not b.status()["busy"]
+    assert not [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
+    with sessions() as s:
+        assert s.get(Dispenser, 1).level.value == "unknown"
+
+
+def test_a_guest_can_order_while_the_levels_are_watched(sessions):
+    b, _bus = make_bot(sessions)
+    stop = threading.Event()
+    scans = []
+
+    def watch():
+        while not stop.is_set():
+            with contextlib.suppress(BusyError):  # a drink is pouring
+                scans.append(b.read_levels())
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        for _ in range(10):
+            b.make_drink(drink_id(sessions, "Black Russian"))  # raises BusyError if it can't get in
+    finally:
+        stop.set()
+        watcher.join()
+    assert b.state is State.READY and scans
+    with sessions() as s:
+        assert s.scalar(select(func.count()).select_from(PourLog)) == 10
 
 
 def test_shot_and_test_dispense(sessions):

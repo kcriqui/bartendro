@@ -239,6 +239,11 @@ input[type=checkbox]:not(.tick):focus { outline: 2px solid var(--edge); outline-
 .pump-bottle { width: 100%; font-size: 15px; }
 .pump-new { font-size: .9em; background: #fff4d6; border-radius: 6px; padding: 6px 8px; }
 .pump.saved { border-color: var(--ok); }
+.level-test td { height: 34px; }
+.level-test .now { font-size: 1.3em; font-weight: bold; }
+.level-test .moved { background: #dff0d8; }
+.level-test .bar { width: 30%; }
+.level-test .bar i { display: block; height: 12px; width: 0; border-radius: 3px; background: var(--edge); }
 .pump .pump-buttons { display: flex; flex-wrap: wrap; gap: 4px; white-space: normal; }
 #preview { background: #f5f5f5; border-radius: 6px; padding: 8px 10px; }
 #preview .bad { color: var(--bad); }

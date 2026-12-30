@@ -55,6 +55,10 @@ class PumpRequest(BaseModel):
     ticks_per_ml: float | None = None
 
 
+class LevelNoteRequest(BaseModel):
+    note: str = Field("", max_length=200)
+
+
 class PreviewRow(BaseModel):
     ingredient: str
     amount: str = ""
@@ -84,6 +88,21 @@ def api_reset(site: SiteDep):
 def api_check_levels(site: SiteDep):
     site.bot.check_levels(background=True)
     return {"ok": True}
+
+
+@router.post("/api/levels/read")
+def api_read_levels(site: SiteDep):
+    """The level test page asks for this over and over."""
+    return {"levels": site.bot.read_levels()}
+
+
+@router.post("/api/levels/note")
+def api_note_levels(req: LevelNoteRequest, site: SiteDep):
+    """Write the readings of this moment in the event log, with what was being tried."""
+    levels = site.bot.read_levels()
+    log.info("level test, %s: %s", one_line(req.note) or "no note",
+             ", ".join(f"#{n} {'no answer' if level is None else level}" for n, level in levels.items()))
+    return {"levels": levels}
 
 
 # -------------------------------------------------------------------- drinks

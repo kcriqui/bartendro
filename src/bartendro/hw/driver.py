@@ -374,8 +374,11 @@ class Driver:
     def update_liquid_levels(self) -> bool:
         return self._broadcast(p.body8(p.DEST_BROADCAST, p.UPDATE_LIQUID_LEVEL, 0))
 
-    def get_liquid_level(self, i: int) -> int:
-        body = self._request(i, p.body8(self._id(i), p.LIQUID_LEVEL, 0))
+    def get_liquid_level(self, i: int, quick: bool = False) -> int:
+        """The sensor's reading at the last update_liquid_levels() (0-1023), -1 if there is no
+        answer. `quick`: for a screen that asks again anyway: one short try, nothing in the log."""
+        how = {"tries": 1, "quiet": True, "ack_timeout": 0.1, "reply_timeout": 0.1} if quick else {}
+        body = self._request(i, p.body8(self._id(i), p.LIQUID_LEVEL, 0), **how)
         return _u16(body, 0) if body else -1
 
     def get_liquid_level_thresholds(self, i: int) -> tuple[int, int]:

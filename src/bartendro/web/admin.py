@@ -51,6 +51,15 @@ def admin_dispensers(request: Request, site: SiteDep):
                          all_ingredients=all_ingredients, speeds=speeds, versions=bot.versions())
 
 
+@router.get("/admin/levels")
+def admin_levels(request: Request, site: SiteDep):
+    """The level test: what every liquid level sensor reads, live, to see which ones work."""
+    with site.sessions() as s:
+        bottles = {d.number: d.ingredient.name for d in s.scalars(select(Dispenser)) if d.ingredient}
+        return site.page(request, "admin/levels.html", bottles=bottles,
+                         numbers=range(1, site.bot.dispenser_count + 1))
+
+
 @router.post("/admin/on-hand")
 async def save_on_hand(request: Request, site: SiteDep):
     form = await request.form()

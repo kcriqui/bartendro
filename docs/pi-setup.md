@@ -272,6 +272,10 @@ like the 15-port router (same I2C address and commands), so everything above app
   v3+. If `status-led green` shows blue, note the firmware version from `discover`.
 - `pour 1 60` into a measuring cup: the old calibration is 2.78 ticks/ml.
 - `level` gives values above 120 for full bottles (low <= 120, out <= 75).
+- **Level sensors:** Admin > Dispensers > Level test shows every sensor's reading live, whether the "use liquid
+  level sensors" option is on or not. Dip a pump's level hose in a glass of water: the reading of a working sensor
+  goes up with the depth. "Write in the log" keeps the readings with a note. Sensors differ in what they
+  read dry, so check them all before switching the option on.
 - **Reset after a stall** (2026-10-31): Reset now restarts the dispensers through the router and
   finds them again, like the old app. Before that fix our Reset only sent `led_idle`, which a
   stalled dispenser ignores (the firmware ignores motor and LED commands until it restarts), so
