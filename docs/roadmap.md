@@ -18,7 +18,8 @@ the app, 2 dispensers found. A Pi 4 is about twice as fast, but the 3B+ is fast 
 
 1. **Hardware layer + `bartendro-hw` CLI** - code done 2026-10-01, checked
    against the firmware's pack7.c (500 packets identical); since 2026-12-12 also on a real 15-port
-   router with 2 dispensers, pumps run dry. Next: run it in a full 15-pump bot
+   router with 2 dispensers, and since 2026-12-27 in a full 15-pump bot, calibrated and pouring water.
+   Next: finish the checks there
    ([pi-setup.md](pi-setup.md), "What to check on real hardware") and fix what turns up.
 2. **Database** - done 2026-10-01: SQLAlchemy 2 + Alembic on SQLite, importer for old
    `bartendro.db` files (`--no-logs --no-settings` = recipes + bottles only), per-bot TOML config,

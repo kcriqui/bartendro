@@ -25,7 +25,7 @@ partyrobotics. **Work on branch `modernize`.**
 Private (`.claude/memory/`, not on GitHub):
 - [Status & next steps](.claude/memory/status.md) - current work, what's next, backlog
 - [Decisions](.claude/memory/decisions.md) - personal / operational decisions and why, what's in public history
-- [At David's](.claude/memory/at-davids.md) - the 15-pump bot: its Wi-Fi, getting to it, checks without Claude
+- [At David's](.claude/memory/at-davids.md) - joining a new Wi-Fi away from home, getting to the bot, checks without Claude
 - [Gotchas](.claude/memory/gotchas.md) - calibration, test pours, working on the bot from the laptop
 - [Operations](.claude/memory/operations.md) - working with Kevin, reaching the Pis, 15 simulated pumps on the Pi, checking a change on this PC, NAS access, the hosted demo, redeploying
 - [Demo logs](.claude/memory/demo-logs.md) - what the demo's access logs have shown
