@@ -21,6 +21,9 @@ from .site import SiteDep, drinks_using, field, one_line, ticks_per_ml_from_page
 # not on the Options page: the password has its own form, and the old app's other two do nothing here
 HIDDEN_OPTIONS = {"login_password_hash", "login_name", "must_login_to_dispense"}
 
+LABELS = {"use_shotbot_ui": "show the Shots page",
+          "show_feeling_lucky": "show \"I'm feeling lucky!\" on the menu (opens a random drink)"}  # where the name alone doesn't say it
+
 router = APIRouter(dependencies=[AdminOnly])
 
 
@@ -172,7 +175,7 @@ def admin_options(request: Request, site: SiteDep, saved: str = ""):
     """`saved`: how changing the password went (auth.set_password)."""
     return site.page(request, "admin/options.html",
                      fields=[(k, v) for k, v in options.DEFAULTS.items() if k not in HIDDEN_OPTIONS],
-                     choices=options.CHOICES, saved=saved)
+                     choices=options.CHOICES, labels=LABELS, saved=saved)
 
 
 @router.post("/admin/options")

@@ -28,9 +28,8 @@ DEFAULTS: dict[str, bool | int | str] = {
     "show_size": True,
     "show_taster": True,    # the old default was off; David missed the button
     "strength_steps": 2,
-    "use_shotbot_ui": False,
-    "show_feeling_lucky": False,
-    "turbo_mode": False,
+    "use_shotbot_ui": True,  # the Shots page (the old default was off)
+    "show_feeling_lucky": False,  # a button on the menu that opens a random drink
     # New: how a drink's pumps share the pour (hw.driver.pour_schedule). "matched": every pump
     # starts at once, each at the speed that makes it finish with the longest; "pulsed": the
     # shorter pours in bursts spread over the longest; "together": they start late and all end

@@ -32,6 +32,7 @@
     {% if sections | length > 1 %}
     <a class="btn plain" href="/menu/all">All drinks <span class="count">{{ total }}</span></a>
     {% endif %}
+    {% if opts.show_feeling_lucky %}<a class="btn go" href="/lucky">I'm feeling lucky!</a>{% endif %}
   </div>
   </div>
 {% endif %}

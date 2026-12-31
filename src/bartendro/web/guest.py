@@ -3,6 +3,8 @@ fetch on their own: the "is this the internet?" checks, the home-screen icon, ro
 
 from __future__ import annotations
 
+import random
+
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from sqlalchemy import select
@@ -47,6 +49,19 @@ def menu_section(request: Request, slug: str, site: SiteDep):
         return site.page(request, "category.html", title=title, drinks=chosen)
 
 
+@router.get("/lucky")
+def lucky(request: Request, site: SiteDep):
+    """"I'm feeling lucky!": the page of a random drink from the menu. (The old app poured it at
+    once; here the guest sees what it is first, and puts a cup under the spout.)"""
+    kept = site.kept()
+    if kept.opts["show_feeling_lucky"]:
+        with site.sessions() as s:
+            drinks, _ = site.guest_drinks(kept, s, request)
+            if drinks:
+                return RedirectResponse(f"/drink/{random.choice(drinks).id}", status_code=303)
+    return RedirectResponse("/", status_code=303)
+
+
 @router.get("/drink/{drink_id}")
 def drink_page(request: Request, drink_id: int, site: SiteDep):
     kept = site.kept()
@@ -70,6 +85,8 @@ def drink_page(request: Request, drink_id: int, site: SiteDep):
 
 @router.get("/shots")
 def shots(request: Request, site: SiteDep):
+    if not site.kept().opts["use_shotbot_ui"]:  # switched off in Admin > Options
+        return RedirectResponse("/", status_code=303)
     with site.sessions() as s:
         dispensers = s.scalars(select(Dispenser).options(joinedload(Dispenser.ingredient)).where(
             Dispenser.number.in_(site.bot.pumps), Dispenser.ingredient_id.is_not(None))

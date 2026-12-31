@@ -27,7 +27,8 @@ the app, 2 dispensers found. A Pi 4 is about twice as fast, but the 3B+ is fast 
 3. **Web app** - done 2026-10-01/02: FastAPI + Jinja + plain JS, WebSocket status,
    original Bartendro look, menus by category, parties, admin editor, simulator page, pulsed pours
    ([architecture.md](architecture.md#web-app)). Not done yet: old-db upload in the UI,
-   liquid-level calibration page, "feeling lucky" / shotbot UI / turbo options.
+   liquid-level calibration page. The old app's shotbot option switches the Shots page, "feeling lucky"
+   opens a random drink (without pouring it), turbo mode is dropped.
 4. **Recipe database** - done 2026-10-01: `src/bartendro/data/classics.toml`, 62 drinks
    ([recipes.md](recipes.md)).
 5. **Install script / systemd service, NetworkManager hotspot** - started:

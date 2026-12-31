@@ -15,7 +15,7 @@ from bartendro.web import auth, create_app
 
 # What works without logging in. A new route that isn't here must be behind the login.
 OPEN = {
-    "/", "/menu/{slug}", "/drink/{drink_id}", "/shots", "/manifest.webmanifest", "/robots.txt",
+    "/", "/menu/{slug}", "/drink/{drink_id}", "/shots", "/lucky", "/manifest.webmanifest", "/robots.txt",
     "/generate_204", "/gen_204", "/hotspot-detect.html", "/library/test/success.html", "/connecttest.txt",
     "/ncsi.txt", "/success.txt", "/canonical.html",  # what phones ask a new Wi-Fi
     "/admin/login", "/admin/logout",

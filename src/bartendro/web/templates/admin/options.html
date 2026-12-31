@@ -5,13 +5,13 @@
 <form method="post" action="/admin/options" class="form">
   {% for key, default in fields %}
     {% if key in choices %}
-    <label>{{ key | replace("_", " ") }} <select name="{{ key }}">
+    <label>{{ labels.get(key) or key | replace("_", " ") }} <select name="{{ key }}">
       {% for c in choices[key] %}<option {% if opts[key] == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
     </select></label>
     {% elif default is sameas true or default is sameas false %}
-    <label class="check"><input type="checkbox" name="{{ key }}" {% if opts[key] %}checked{% endif %}> {{ key | replace("_", " ") }}</label>
+    <label class="check"><input type="checkbox" name="{{ key }}" {% if opts[key] %}checked{% endif %}> {{ labels.get(key) or key | replace("_", " ") }}</label>
     {% else %}
-    <label>{{ key | replace("_", " ") }} <input name="{{ key }}" value="{{ opts[key] }}"
+    <label>{{ labels.get(key) or key | replace("_", " ") }} <input name="{{ key }}" value="{{ opts[key] }}"
            {% if default is number %}class="short" inputmode="numeric"{% endif %}></label>
     {% endif %}
   {% endfor %}

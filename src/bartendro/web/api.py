@@ -124,6 +124,8 @@ def api_make(drink_id: int, req: MakeRequest, site: SiteDep):
 
 @router.post("/api/shot/{number}", status_code=202)
 def api_shot(number: int, site: SiteDep):
+    if not site.kept().opts["use_shotbot_ui"]:  # a screen that still shows the page
+        raise CantPourError("Shots are switched off on this bot")
     # The amounts of shots and test pours are the bot's options: a request can't ask for more.
     plan = site.bot.shot(number, background=True)
     return {"pouring": display_name(plan.name), "ml": round(plan.pumped_ml)}

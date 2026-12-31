@@ -15,7 +15,7 @@ from bartendro.bot import Bot, State
 from bartendro.db import open_db, options
 from bartendro.db.importer import import_legacy
 from bartendro.db.menu import _best_bottles
-from bartendro.db.models import Dispenser, Drink, Ingredient, Party, PourLog, RecipeItem
+from bartendro.db.models import Dispenser, Drink, Ingredient, Party, PartyDrink, PourLog, RecipeItem
 from bartendro.hw.driver import TICKS_PER_ML, Driver
 from bartendro.hw.simulator import SimBus, SimDispenser
 from bartendro.web import create_app
@@ -355,7 +355,8 @@ def test_admin_ingredient_edit(env):
 
 def test_admin_options(env):
     client, _, _, sessions = env
-    client.post("/admin/options", data={"metric": "on", "show_taster": "on", "drink_size": "180",
+    client.post("/admin/options", data={"metric": "on", "show_taster": "on", "use_shotbot_ui": "on",
+                                         "drink_size": "180",
                                          "shot_size": "lots"})
     with sessions() as s:
         assert options.get(s, "metric") is True
@@ -948,3 +949,64 @@ def test_admin_says_a_pump_was_replaced_until_it_is_calibrated_or_kept(env):
     page = client.get("/admin").text
     assert "pump-new" not in page and 'value="3.02"' in page  # kept, and no longer mentioned
     assert client.post("/api/dispenser/99/keep-calibration").status_code == 400
+
+
+def test_the_shots_page_can_be_switched_off(env):
+    client, b, _, _sessions = env
+
+    def save(**ticked):
+        client.post("/admin/options", data=ticked)
+
+    assert 'href="/shots"' in client.get("/").text and "show the Shots page" in client.get("/admin/options").text
+    save()  # an unticked box isn't in the form
+    for page in ("/", "/menu/all", "/admin"):
+        assert 'href="/shots"' not in client.get(page).text
+    r = client.get("/shots", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    r = client.post("/api/shot/1")  # from a screen that still shows the page
+    assert r.status_code == 400 and "switched off" in r.json()["error"]
+    assert not b.status()["busy"]
+    assert client.post("/api/dispenser/1/test").status_code == 202  # Admin's test pour isn't a shot
+    wait_idle(b)
+
+    save(use_shotbot_ui="on")
+    assert 'href="/shots"' in client.get("/").text and "/api/shot/1\"" in client.get("/shots").text
+
+
+def test_shots_are_on_unless_switched_off(tmp_path):
+    with open_db(tmp_path / "new.db")() as s:
+        assert options.get(s, "use_shotbot_ui") is True
+        assert "turbo_mode" not in options.get_all(s)
+
+
+def test_feeling_lucky_opens_a_random_drink_from_the_menu(env):
+    client, b, _, sessions = env
+
+    def lucky():
+        return client.get("/lucky", follow_redirects=False).headers["location"]
+
+    def switch(on):
+        with sessions() as s:
+            options.set(s, "show_feeling_lucky", on)
+            s.commit()
+
+    switch(False)
+    assert "/lucky" not in client.get("/").text and lucky() == "/"
+    switch(True)
+    assert 'href="/lucky"' in client.get("/").text
+    on_the_menu = set(re.findall(r'href="(/drink/\d+)"', client.get("/menu/all").text))
+    picks = {lucky() for _ in range(40)}
+    assert len(picks) > 1 and picks <= on_the_menu
+    assert not b.status()["busy"]  # nothing pours until the guest says so
+
+    one = int(min(on_the_menu).rsplit("/", 1)[1])
+    with sessions() as s:  # a party with its own list: only from that
+        s.add(Party(name="Small", active=True, drinks=[PartyDrink(drink_id=one, position=0)]))
+        s.commit()
+    assert {lucky() for _ in range(10)} == {f"/drink/{one}"}
+
+    with sessions() as s:
+        for d in s.scalars(select(Dispenser)):
+            d.ingredient_id = None
+        s.commit()
+    assert lucky() == "/"  # nothing to pick from
