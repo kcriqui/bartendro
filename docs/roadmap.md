@@ -3,7 +3,7 @@
 ## Goal
 
 Replace the Python 2 Pi software (`ui/`) with a maintainable Python 3 app, keeping the original
-router board, peristaltic dispensers and AVR firmware (`firmware/`, unchanged). Target bots:
+router board, peristaltic dispensers and AVR firmware (`firmware/`; works with unmodified boards). Target bots:
 2 full Bartendros (15 dispensers each), plus 2-3 small 3-pump bots ("margaritabot",
 "manhattanbot") on the 3-port mini-router. **Pi 3B+ or Pi 4 only**, on Raspberry Pi
 OS Bookworm (Python 3.11) or Trixie (3.13): keep the code 3.11-compatible. One codebase, per-bot config.

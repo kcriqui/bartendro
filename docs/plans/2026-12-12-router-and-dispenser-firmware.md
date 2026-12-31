@@ -1,6 +1,6 @@
 # Plan: new router and dispenser firmware
 
-Written 2026-12-12. **Deferred** until the app works on a real bot (decided 2026-12-13). The long-term item in [roadmap.md](../roadmap.md). Optional: the
+Written 2026-12-12. **Deferred** (decided 2026-12-13). The long-term item in [roadmap.md](../roadmap.md). Optional: the
 Python 3 app keeps working with every board exactly as it is, and that stays the baseline. This is
 for bots whose owners can reflash them.
 

@@ -36,8 +36,7 @@ that works on a Pi 4); a Touch Display 2 7" (or 5") is the pick if a small 3-pum
 
 ## Mini-router (3-port) vs 15-port router firmware (2026-10-01)
 
-Firmware unchanged since 2013. The first hardware test is planned on a Pi + mini-router + 1-2
-dispensers, and the small bots (margaritabot, ...) use the mini-router. Short version is also in
+Source unchanged since 2013. Not yet tried by us on a mini-router; the small bots (margaritabot, ...) use the mini-router. Short version is also in
 [pi-setup.md](pi-setup.md#mini-router-3-port-board).
 
 **Same on both:** I2C address 4; commands select (<15), RESET 255, SYNC_ON 251 / SYNC_OFF 252
@@ -237,6 +236,13 @@ choice**: fast enough, and the bots need no screen, so the kiosk estimates below
   partition, and a database backup at start-up (milestone 5 install script).
 - To check on real hardware: page timings (small benchmark script), Chromium memory over an
   evening, steady frame rate of the LED sign.
+
+## Accessory ports on the 15-port router (2026-12-30)
+
+J18 and J19 ("Accessory 1 / 2", from the board file) are RJ45 jacks wired straight to the Pi's SPI bus, not to the router chip:
+1 = 24 V, 2 = 5 V, 3 = not connected, 4 = MISO, 5 = MOSI, 6 = SCLK, 7 = CE0 (port 1) or CE1 (port 2), 8 = ground. Added in January
+2013; no Bartendro software in this repo's history uses them. The 3-port router has none. They could drive an SPI LED strip for the
+bot itself, with its own supply from the 24 V. Data lines are 3.3 V only. Don't plug in network equipment (24 V on pin 1) or a dispenser.
 
 ## Dispenser LEDs (2026-10-31)
 
