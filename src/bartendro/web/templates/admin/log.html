@@ -1,0 +1,33 @@
+{% extends "admin/layout.html" %}
+{% set tab = "log" %}
+{% block title %}Log - {{ bot_name }}{% endblock %}
+{% block admin %}
+<p>Last {{ days }} days &middot; <a href="?days=1">1</a> <a href="?days=7">7</a> <a href="?days=30">30</a>
+   <a href="?days=3650">all</a> &middot; {{ amount(total) }} poured</p>
+<h3>Drinks</h3>
+<table class="grid">
+  <tr><th>Drink</th><th>Poured</th><th>Volume</th></tr>
+  {% for name, n, ml in rows %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td><td class="num">{{ amount(ml) }}</td></tr>{% endfor %}
+</table>
+{% if shots %}
+<h3>Shots</h3>
+<table class="grid">
+  <tr><th>Bottle</th><th>Shots</th><th>Volume</th></tr>
+  {% for name, n, ml in shots %}<tr><td>{{ name }}</td><td class="num">{{ n }}</td><td class="num">{{ amount(ml) }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+<h3 id="events">Errors and events</h3>
+<p>Newest first &middot; {% if errors %}<a href="?days={{ days }}#events">show all</a> &middot; errors only{% else %}all
+   &middot; <a href="?days={{ days }}&amp;errors=1#events">errors only</a>{% endif %}
+   &middot; <a href="/admin/events.log">download the whole log</a>
+   {% if system_log %}&middot; <a href="/admin/system-log">the Pi's system log</a>{% endif %}</p>
+{% if events %}
+<table class="grid events">
+  <tr><th>Time</th><th>Level</th><th>What happened</th></tr>
+  {% for e in events %}<tr class="level-{{ e.level | lower }}"><td class="nowrap">{{ e.time }}</td><td>{{ e.level | lower }}</td>
+    <td>{{ e.text }}{% if e.more %}<details><summary>details</summary><pre>{{ e.more | join("\n") }}</pre></details>{% endif %}</td></tr>{% endfor %}
+</table>
+{% else %}
+<p class="muted">Nothing logged{% if errors %} at warning level or above{% endif %}.</p>
+{% endif %}
+{% endblock %}

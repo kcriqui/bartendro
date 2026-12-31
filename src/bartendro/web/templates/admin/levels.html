@@ -1,0 +1,80 @@
+{% extends "admin/layout.html" %}
+{% set tab = "dispensers" %}
+{% block title %}Level test - {{ bot_name }}{% endblock %}
+{% block admin %}
+<h3>Level test</h3>
+<p class="hint">What the liquid level sensors read right now. No pump runs. Press <b>Start from here</b>, then dip
+  one level hose in a glass of water: a working sensor goes up as the hose goes deeper (green). Hold it still
+  for a few minutes: a reading that sinks means the hose or a fitting leaks air.</p>
+<div class="button-row"><button type="button" class="btn primary" id="level-start">Start from here</button>
+  <span id="level-status" class="muted" role="status">Reading...</span></div>
+<table class="grid level-test">
+  <thead><tr><th>Pump</th><th class="num">Now</th><th class="num">Change</th><th class="num">Lowest - highest</th><th class="bar"></th></tr></thead>
+  <tbody>
+  {% for n in numbers %}
+  <tr data-pump="{{ n }}"><td><b>{{ n }}</b> <span class="muted">{{ bottles.get(n, "") }}</span></td>
+    <td class="num now">-</td><td class="num change"></td><td class="num range"></td><td class="bar"><i></i></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form id="level-note" class="button-row">
+  <input name="note" maxlength="200" placeholder="what you did, e.g. pump 1 at 5 cm" aria-label="note">
+  <button class="btn">Write in the log</button>
+</form>
+<p class="hint">Writes all the readings of that moment, with your note, in the <a href="/admin/log#events">Log</a>.</p>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const PAUSE = 500;      // ms between two readings
+  const MOVED = 8;        // a sensor left alone stays within about 3
+  const KEY = "level-test";
+  const rows = [...document.querySelectorAll(".level-test tbody tr")].map((tr) => ({
+    pump: tr.dataset.pump, tr, now: tr.querySelector(".now"), change: tr.querySelector(".change"),
+    range: tr.querySelector(".range"), bar: tr.querySelector(".bar i") }));
+  const status = document.getElementById("level-status");
+  // {time, pumps: {number: {first, low, high}}}: kept through a reload of the page
+  let since = null, restart = false;
+  try { since = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) { /* no storage */ }
+  if (!since || !since.pumps) restart = true;
+
+  function show(levels) {
+    if (restart) { since = { time: Date.now(), pumps: {} }; restart = false; }
+    for (const row of rows) {
+      const level = levels[row.pump];
+      if (level === undefined || level === null) { row.now.textContent = "no answer"; row.tr.classList.remove("moved"); continue; }
+      const kept = since.pumps[row.pump] || (since.pumps[row.pump] = { first: level, low: level, high: level });
+      kept.low = Math.min(kept.low, level);
+      kept.high = Math.max(kept.high, level);
+      const change = level - kept.first;
+      row.now.textContent = level;
+      row.change.textContent = change > 0 ? `+${change}` : change;
+      row.range.textContent = `${kept.low} - ${kept.high}`;
+      row.bar.style.width = `${Math.min(100, level / 5)}%`;   // a full bar is 500: more than a full bottle should give
+      row.tr.classList.toggle("moved", Math.abs(change) >= MOVED);
+    }
+    try { sessionStorage.setItem(KEY, JSON.stringify(since)); } catch (e) { /* no storage */ }
+    const minutes = Math.floor((Date.now() - since.time) / 60000);
+    status.textContent = `Reading. Started ${minutes ? `${minutes} min ago` : "just now"}.`;
+  }
+
+  async function read() {
+    if (!document.hidden) {
+      try { show((await Bartendro.post("/api/levels/read")).levels); } catch (err) { status.textContent = err.message; }
+    }
+    setTimeout(read, PAUSE);
+  }
+  document.getElementById("level-start").addEventListener("click", () => { restart = true; });
+  document.getElementById("level-note").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const note = e.target.elements.note;
+    try {
+      show((await Bartendro.post("/api/levels/note", { note: note.value })).levels);
+      note.value = "";
+      Bartendro.toast("Written in the log");
+    } catch (err) { Bartendro.toast(err.message); }
+  });
+  read();
+})();
+</script>
+{% endblock %}

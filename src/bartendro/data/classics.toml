@@ -1,0 +1,802 @@
+# Bundled drinks for Bartendro: `bartendro-db load-recipes` (or Admin > Drinks) adds them.
+#
+# The bot pours the liquids; the guest may prepare the glass first and finish the drink after.
+#   - poured straight into a glass of ice: no `finish`
+#   - poured into a shaker or mixing glass, then shaken or stirred by the guest: `finish`
+#     says what to do after the pour.
+# By-hand lines are never pumped; the guest gets a checklist:
+#   - counted amounts: units dash, drop, barspoon, pinch, splash, tsp, leaf, sprig, wedge,
+#     slice, cube, piece ([2, "dash", "Bitters, Angostura"]); "fill" for ice
+#     ([1, "fill", "Ice", "before"] = "fill the glass with ice" before the pour)
+#   - parts of the mix for ingredients that aren't on a pump ([3, "parts", "Half and Half"]),
+#     scaled with the glass
+#   - a 4th element "before" means before the pour (absinthe rinse, muddled mint); default "after".
+# Drinks only show on the menu when their by-hand ingredients are ticked "on hand" in Admin.
+#
+# Ingredient amounts are facts (classic and IBA specs, converted from ml to whole-number parts,
+# like the old bot's recipes: every drink pours the bot's glass size); the descriptions and
+# instructions were written for this project. GPL-2.0 like the rest of the code.
+#
+# [[ingredient]]: the generic ingredients the drinks use.
+#   aliases: other names for the same thing (matched against ingredients already in the
+#            database, e.g. names from an old bartendro.db), so nothing is duplicated.
+#   brands:  specific bottles that can stand in for it; an existing ingredient with one of
+#            these names is linked to it (Kahlua -> Coffee Liqueur) unless it already has a link.
+#   generic: this is a specific kind of another ingredient (Tequila, Reposado -> Tequila): it can
+#            make drinks that ask for the generic one, but not the other way round.
+#   manual:  can never go on a pump (ice, mint, lime wedges). Bitters, absinthe or half and
+#            half may be on a pump or added by hand - whichever is available when pouring.
+#   alcoholic: defaults to abv > 0 (booze vs mixer: the strength button scales booze).
+#   on_hand: starts out ticked as on hand when added (ice); otherwise tick it in Admin.
+# Names: the base first, the kind after a comma ("Tequila, Anejo", "Margarita, Tommy's"), so
+# variants sort next to each other (Kevin's convention, as in his old bot databases).
+# [[drink]]: ingredients = [[amount, unit, ingredient], ...]; the mix is in "parts" (ratios,
+#   scaled to the glass); ml, cl and oz are also read, as parts.
+#   aliases: other names for the same drink, matched like ingredient aliases.
+#   instructions: anything else before the pour ("Pour into a shaker.")
+#   finish: what the guest does after the pour
+
+# ------------------------------------------------------------------ spirits
+[[ingredient]]
+name = "Vodka"
+abv = 40
+
+[[ingredient]]
+name = "Rum"
+abv = 40
+
+[[ingredient]]
+name = "Rum, White"
+abv = 40
+generic = "Rum"
+aliases = ["White Rum", "Rum, Light", "Light Rum", "Silver Rum"]
+brands = ["Bacardi", "Bacardi Superior"]
+
+[[ingredient]]
+name = "Rum, Dark"
+abv = 40
+generic = "Rum"
+aliases = ["Dark Rum"]
+brands = ["Gosling's Black Seal", "Myers's"]
+
+[[ingredient]]
+name = "Gin"
+abv = 40
+
+[[ingredient]]
+name = "Tequila"
+abv = 40
+brands = ["Tequila, Silver", "Tequila, Gran Centenario", "Blanco Tequila", "Silver Tequila"]
+
+[[ingredient]]
+name = "Tequila, Reposado"
+abv = 40
+generic = "Tequila"
+aliases = ["Reposado Tequila", "Tequila Reposado"]
+
+[[ingredient]]
+name = "Tequila, Anejo"
+abv = 40
+generic = "Tequila"
+aliases = ["Anejo Tequila", "Añejo Tequila", "Tequila Anejo", "Tequila Añejo"]
+
+[[ingredient]]
+name = "Cachaca"
+abv = 40
+aliases = ["Cachaça"]
+
+[[ingredient]]
+name = "Whiskey"
+abv = 40
+aliases = ["Whisky"]
+brands = ["Bourbon", "Jack Daniel's", "Jameson"]
+
+[[ingredient]]
+name = "Whiskey, Rye"
+abv = 45
+generic = "Whiskey"
+aliases = ["Rye Whiskey", "Rye"]
+
+[[ingredient]]
+name = "Whiskey, Scotch"
+abv = 40
+generic = "Whiskey"
+aliases = ["Scotch Whisky", "Scotch"]
+
+[[ingredient]]
+name = "Brandy"
+abv = 40
+brands = ["Cognac"]
+
+# ------------------------------------------------------------------ liqueurs, wine
+[[ingredient]]
+name = "Triple Sec"
+abv = 30
+aliases = ["Orange Liqueur"]
+brands = ["Cointreau", "Grand Marnier"]
+
+[[ingredient]]
+name = "Coffee Liqueur"
+abv = 20
+brands = ["Kahlua", "Kahlúa", "Tia Maria"]
+
+[[ingredient]]
+name = "Amaretto"
+abv = 24
+brands = ["Disaronno"]
+
+[[ingredient]]
+name = "Schnapps, Peach"
+aliases = ["Peach Schnapps"]
+abv = 20
+
+[[ingredient]]
+name = "Campari"
+abv = 25
+
+[[ingredient]]
+name = "Aperol"
+abv = 11
+
+[[ingredient]]
+name = "Vermouth, Sweet"
+abv = 16
+aliases = ["Sweet Vermouth", "Red Vermouth", "Rosso Vermouth"]
+
+[[ingredient]]
+name = "Vermouth, Dry"
+abv = 18
+aliases = ["Dry Vermouth", "French Vermouth"]
+
+[[ingredient]]
+name = "Lillet Blanc"
+abv = 17
+aliases = ["Lillet"]
+
+[[ingredient]]
+name = "Drambuie"
+abv = 40
+
+[[ingredient]]
+name = "Creme de Cassis"
+abv = 15
+aliases = ["Crème de Cassis", "Cassis"]
+
+[[ingredient]]
+name = "Wine, Sparkling"
+aliases = ["Sparkling Wine"]
+abv = 11
+brands = ["Prosecco", "Champagne", "Cava"]
+
+[[ingredient]]
+name = "Wine, Dry White"
+abv = 12
+aliases = ["Dry White Wine", "White Wine"]
+
+# ------------------------------------------------------------------ juices, syrups
+[[ingredient]]
+name = "Orange Juice"
+kind = "sweet"
+
+[[ingredient]]
+name = "Cranberry Juice"
+kind = "sweet"
+
+[[ingredient]]
+name = "Pineapple Juice"
+kind = "sweet"
+
+[[ingredient]]
+name = "Grapefruit Juice"
+kind = "tart"
+
+[[ingredient]]
+name = "Lime Juice"
+kind = "tart"
+
+[[ingredient]]
+name = "Lemon Juice"
+kind = "tart"
+
+[[ingredient]]
+name = "Grenadine"
+kind = "sweet"
+
+[[ingredient]]
+name = "Simple Syrup"
+kind = "sweet"
+aliases = ["Sugar Syrup"]
+
+[[ingredient]]
+name = "Agave Syrup"
+kind = "sweet"
+aliases = ["Agave Nectar"]
+
+[[ingredient]]
+name = "Tomato Juice"
+kind = "other"
+
+
+# ------------------------------------------------------------------ mixers
+[[ingredient]]
+name = "Iced Tea"
+kind = "other"
+aliases = ["Unsweetened Iced Tea"]
+
+[[ingredient]]
+name = "Lemonade"
+kind = "sweet"
+
+[[ingredient]]
+name = "Cola"
+kind = "sweet"
+brands = ["Coca-Cola", "Coke", "Pepsi"]
+
+[[ingredient]]
+name = "Ginger Beer"
+kind = "sweet"
+
+[[ingredient]]
+name = "Ginger Ale"
+kind = "sweet"
+
+[[ingredient]]
+name = "Tonic Water"
+kind = "other"
+aliases = ["Tonic"]
+
+[[ingredient]]
+name = "Soda Water"
+kind = "other"
+aliases = ["Club Soda", "Sparkling Water", "Seltzer"]
+
+[[ingredient]]
+name = "Grapefruit Soda"
+kind = "sweet"
+brands = ["Squirt", "Jarritos Toronja"]
+
+# ------------------------------------------------------------------ by hand
+[[ingredient]]
+name = "Bitters, Angostura"
+kind = "other"
+abv = 45
+aliases = ["Angostura Bitters", "Angostura", "Aromatic Bitters"]
+
+[[ingredient]]
+name = "Bitters, Peychaud's"
+kind = "other"
+abv = 35
+aliases = ["Peychaud's Bitters", "Peychauds Bitters", "Peychaud's"]
+
+[[ingredient]]
+name = "Absinthe"
+kind = "other"
+abv = 60
+aliases = ["Herbsaint", "Pastis"]
+
+[[ingredient]]
+name = "Worcestershire Sauce"
+kind = "other"
+manual = true
+aliases = ["Worcestershire"]
+
+[[ingredient]]
+name = "Hot Sauce"
+kind = "other"
+manual = true
+aliases = ["Tabasco"]
+
+[[ingredient]]
+name = "Ice"
+kind = "other"
+manual = true
+on_hand = true
+aliases = ["Ice Cubes"]
+
+[[ingredient]]
+name = "Ice, Crushed"
+aliases = ["Crushed Ice"]
+kind = "other"
+manual = true
+
+[[ingredient]]
+name = "Cream"
+kind = "other"
+aliases = ["Heavy Cream", "Fresh Cream"]
+
+[[ingredient]]
+name = "Half and Half"
+kind = "other"
+aliases = ["Half & Half", "Half-and-Half"]
+
+[[ingredient]]
+name = "Mint"
+kind = "other"
+manual = true
+aliases = ["Mint Leaves", "Fresh Mint"]
+
+[[ingredient]]
+name = "Lime"
+kind = "other"
+manual = true
+aliases = ["Fresh Lime", "Lime Wedges"]
+
+[[ingredient]]
+name = "Sugar"
+kind = "other"
+manual = true
+aliases = ["White Sugar", "Caster Sugar"]
+
+# ================================================================== drinks
+
+[[drink]]
+name = "Screwdriver"
+glass = "highball"
+popular = true
+description = "Vodka and orange juice. Simple and bright."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [2, "parts", "Orange Juice"]]
+
+[[drink]]
+name = "Cape Cod"
+glass = "highball"
+description = "Vodka and cranberry, tart and easy."
+finish = "A lime wedge if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [3, "parts", "Cranberry Juice"]]
+
+[[drink]]
+name = "Greyhound"
+glass = "highball"
+description = "Vodka with grapefruit juice: dry and refreshing."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [3, "parts", "Grapefruit Juice"]]
+
+[[drink]]
+name = "Madras"
+glass = "highball"
+description = "Vodka, cranberry and a splash of orange."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [2, "parts", "Cranberry Juice"], [1, "parts", "Orange Juice"]]
+
+[[drink]]
+name = "Bay Breeze"
+glass = "highball"
+description = "Vodka, cranberry and pineapple."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [2, "parts", "Cranberry Juice"], [1, "parts", "Pineapple Juice"]]
+
+[[drink]]
+name = "Sea Breeze"
+glass = "highball"
+description = "Vodka and cranberry with a little grapefruit."
+ingredients = [[1, "fill", "Ice", "before"], [4, "parts", "Vodka"], [12, "parts", "Cranberry Juice"], [3, "parts", "Grapefruit Juice"]]
+
+[[drink]]
+name = "Sex on the Beach"
+glass = "highball"
+popular = true
+description = "Vodka, peach schnapps, orange and cranberry. Fruity party favourite."
+ingredients = [[1, "fill", "Ice", "before"], [2, "parts", "Vodka"], [1, "parts", "Schnapps, Peach"], [2, "parts", "Orange Juice"],
+               [2, "parts", "Cranberry Juice"]]
+
+[[drink]]
+name = "Fuzzy Navel"
+glass = "highball"
+description = "Peach schnapps and orange juice."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Schnapps, Peach"], [3, "parts", "Orange Juice"]]
+
+[[drink]]
+name = "Hairy Navel"
+glass = "highball"
+description = "A Fuzzy Navel with vodka in it."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [1, "parts", "Schnapps, Peach"], [4, "parts", "Orange Juice"]]
+
+[[drink]]
+name = "Vodka Tonic"
+glass = "highball"
+description = "Vodka and tonic water."
+finish = "A lime wedge if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [3, "parts", "Tonic Water"]]
+
+[[drink]]
+name = "Moscow Mule"
+glass = "mule mug or highball"
+popular = true
+description = "Vodka, spicy ginger beer and lime."
+ingredients = [[1, "fill", "Ice", "before"], [9, "parts", "Vodka"], [24, "parts", "Ginger Beer"], [2, "parts", "Lime Juice"]]
+
+[[drink]]
+name = "Black Russian"
+glass = "old fashioned"
+description = "Vodka and coffee liqueur."
+ingredients = [[1, "fill", "Ice", "before"], [5, "parts", "Vodka"], [2, "parts", "Coffee Liqueur"]]
+
+[[drink]]
+name = "White Russian"
+glass = "old fashioned"
+popular = true
+description = "Vodka, coffee liqueur and cream."
+finish = "Float the cream on top, or stir it in."
+ingredients = [[1, "fill", "Ice", "before"], [5, "parts", "Vodka"], [2, "parts", "Coffee Liqueur"], [3, "parts", "Half and Half"]]
+
+[[drink]]
+name = "Godmother"
+glass = "old fashioned"
+description = "Vodka and amaretto, half and half."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Vodka"], [1, "parts", "Amaretto"]]
+
+[[drink]]
+name = "Cuba Libre"
+glass = "highball"
+popular = true
+description = "Rum and cola with a squeeze of lime."
+finish = "A lime wedge if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [5, "parts", "Rum, White"], [12, "parts", "Cola"], [1, "parts", "Lime Juice"]]
+
+[[drink]]
+name = "Rum and Coke"
+glass = "highball"
+description = "Rum and cola, no lime."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Rum, White"], [3, "parts", "Cola"]]
+
+[[drink]]
+name = "Dark 'n' Stormy"
+glass = "highball"
+description = "Dark rum over ginger beer."
+finish = "A lime wedge if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [3, "parts", "Rum, Dark"], [5, "parts", "Ginger Beer"]]
+
+[[drink]]
+name = "Gin and Tonic"
+glass = "highball"
+popular = true
+description = "Gin and tonic water."
+finish = "A lime wedge if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Gin"], [3, "parts", "Tonic Water"]]
+
+[[drink]]
+name = "Tom Collins"
+glass = "collins"
+description = "Gin, lemon and sugar, lengthened with soda."
+ingredients = [[1, "fill", "Ice", "before"], [3, "parts", "Gin"], [2, "parts", "Lemon Juice"], [1, "parts", "Simple Syrup"],
+               [4, "parts", "Soda Water"]]
+
+[[drink]]
+name = "Negroni"
+glass = "old fashioned"
+description = "Gin, Campari and sweet vermouth in equal parts. Bitter and bold."
+finish = "An orange slice if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Gin"], [1, "parts", "Campari"], [1, "parts", "Vermouth, Sweet"]]
+
+[[drink]]
+name = "Americano"
+glass = "old fashioned"
+description = "Campari and sweet vermouth with soda. Lighter than a Negroni."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Campari"], [1, "parts", "Vermouth, Sweet"], [1, "parts", "Soda Water"]]
+
+[[drink]]
+name = "Campari Soda"
+glass = "highball"
+description = "Campari topped with soda water."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Campari"], [2, "parts", "Soda Water"]]
+
+[[drink]]
+name = "Garibaldi"
+glass = "highball"
+description = "Campari and orange juice."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Campari"], [2, "parts", "Orange Juice"]]
+
+[[drink]]
+name = "Aperol Spritz"
+glass = "wine glass"
+popular = true
+description = "Aperol, sparkling wine and a splash of soda."
+finish = "An orange slice if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [3, "parts", "Wine, Sparkling"], [2, "parts", "Aperol"], [1, "parts", "Soda Water"]]
+
+[[drink]]
+name = "Mimosa"
+glass = "flute"
+description = "Sparkling wine and orange juice."
+instructions = "No ice."
+ingredients = [[1, "parts", "Wine, Sparkling"], [1, "parts", "Orange Juice"]]
+
+[[drink]]
+name = "Kir"
+glass = "wine glass"
+description = "Dry white wine with a little blackcurrant liqueur."
+instructions = "No ice."
+ingredients = [[9, "parts", "Wine, Dry White"], [1, "parts", "Creme de Cassis"]]
+
+[[drink]]
+name = "Tequila Sunrise"
+glass = "highball"
+popular = true
+description = "Tequila and orange juice with grenadine settling at the bottom."
+ingredients = [[1, "fill", "Ice", "before"], [3, "parts", "Tequila"], [6, "parts", "Orange Juice"], [1, "parts", "Grenadine"]]
+
+[[drink]]
+name = "Paloma"
+glass = "highball"
+description = "Tequila and grapefruit soda with a little lime."
+finish = "A pinch of salt if you like."
+ingredients = [[1, "fill", "Ice", "before"], [10, "parts", "Tequila"], [20, "parts", "Grapefruit Soda"], [1, "parts", "Lime Juice"]]
+
+[[drink]]
+name = "Whiskey and Cola"
+glass = "highball"
+description = "Whiskey and cola."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Whiskey"], [3, "parts", "Cola"]]
+
+[[drink]]
+name = "Whiskey Ginger"
+glass = "highball"
+description = "Whiskey and ginger ale."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Whiskey"], [3, "parts", "Ginger Ale"]]
+
+[[drink]]
+name = "Godfather"
+glass = "old fashioned"
+description = "Scotch and amaretto."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Whiskey, Scotch"], [1, "parts", "Amaretto"]]
+
+[[drink]]
+name = "Rusty Nail"
+glass = "old fashioned"
+description = "Scotch with Drambuie's honey and herbs."
+ingredients = [[1, "fill", "Ice", "before"], [9, "parts", "Whiskey, Scotch"], [5, "parts", "Drambuie"]]
+
+[[drink]]
+name = "Horse's Neck"
+glass = "highball"
+description = "Brandy and ginger ale."
+finish = "A long lemon peel if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Brandy"], [3, "parts", "Ginger Ale"]]
+
+[[drink]]
+name = "French Connection"
+glass = "old fashioned"
+description = "Brandy and amaretto."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Brandy"], [1, "parts", "Amaretto"]]
+
+[[drink]]
+name = "Long Island Iced Tea"
+glass = "highball"
+popular = true
+description = "Five spirits, lemon, sugar and a splash of cola. Stronger than it tastes."
+ingredients = [[1, "fill", "Ice", "before"], [3, "parts", "Vodka"], [3, "parts", "Tequila"], [3, "parts", "Rum, White"], [3, "parts", "Gin"],
+               [3, "parts", "Triple Sec"], [5, "parts", "Lemon Juice"], [6, "parts", "Simple Syrup"],
+               [6, "parts", "Cola"]]
+
+# ------------------------------------------------------------------ the guest adds a dash
+
+[[drink]]
+name = "Old Fashioned"
+glass = "old fashioned"
+popular = true
+description = "Whiskey, a little sugar and aromatic bitters."
+finish = "Add the bitters and stir a few times. An orange peel if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [6, "parts", "Whiskey"], [1, "parts", "Simple Syrup"], [2, "dash", "Bitters, Angostura"]]
+
+[[drink]]
+name = "Bloody Mary"
+glass = "highball"
+description = "Vodka and tomato juice with lemon, Worcestershire and heat."
+finish = "Add the sauces and a pinch each of salt and pepper, stir gently. A celery stalk if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [3, "parts", "Vodka"], [6, "parts", "Tomato Juice"], [1, "parts", "Lemon Juice"],
+               [2, "dash", "Worcestershire Sauce"], [2, "dash", "Hot Sauce"]]
+
+# ------------------------------------------------------------------ the guest shakes it
+
+[[drink]]
+name = "Margarita"
+glass = "margarita or coupe"
+popular = true
+description = "Tequila, orange liqueur and lime."
+instructions = "Pour into a shaker."
+finish = "Shake hard with ice and strain into a chilled glass (salt the rim first if you like)."
+ingredients = [[10, "parts", "Tequila"], [4, "parts", "Triple Sec"], [3, "parts", "Lime Juice"]]
+
+[[drink]]
+name = "Margarita, Tommy's"
+aliases = ["Tommy's Margarita"]
+glass = "old fashioned"
+description = "Tequila, lime and agave - no orange liqueur."
+instructions = "Pour into a shaker."
+finish = "Shake hard with ice and strain over fresh ice."
+ingredients = [[4, "parts", "Tequila"], [2, "parts", "Lime Juice"], [1, "parts", "Agave Syrup"]]
+
+[[drink]]
+name = "Daiquiri"
+glass = "coupe"
+popular = true
+description = "Rum, lime and sugar. The real one, not the frozen kind."
+instructions = "Pour into a shaker."
+finish = "Shake hard with ice and strain into a chilled glass."
+ingredients = [[6, "parts", "Rum, White"], [2, "parts", "Lime Juice"], [1, "parts", "Simple Syrup"]]
+
+[[drink]]
+name = "Cosmopolitan"
+glass = "cocktail"
+popular = true
+description = "Vodka, orange liqueur, lime and cranberry."
+instructions = "Pour into a shaker."
+finish = "Shake with ice and strain into a chilled glass. A lime or orange twist if you have one."
+ingredients = [[8, "parts", "Vodka"], [3, "parts", "Triple Sec"], [3, "parts", "Lime Juice"],
+               [6, "parts", "Cranberry Juice"]]
+
+[[drink]]
+name = "Kamikaze"
+glass = "cocktail"
+description = "Vodka, orange liqueur and lime in equal parts."
+instructions = "Pour into a shaker."
+finish = "Shake with ice and strain into a chilled glass."
+ingredients = [[1, "parts", "Vodka"], [1, "parts", "Triple Sec"], [1, "parts", "Lime Juice"]]
+
+[[drink]]
+name = "Gimlet"
+glass = "coupe"
+description = "Gin, lime and sugar."
+instructions = "Pour into a shaker."
+finish = "Shake with ice and strain into a chilled glass."
+ingredients = [[4, "parts", "Gin"], [1, "parts", "Lime Juice"], [1, "parts", "Simple Syrup"]]
+
+[[drink]]
+name = "Whiskey Sour"
+glass = "old fashioned"
+popular = true
+description = "Whiskey, lemon and sugar."
+instructions = "Pour into a shaker."
+finish = "Shake hard with ice and strain over fresh ice. Shake an egg white in first for a foamy top."
+ingredients = [[9, "parts", "Whiskey"], [5, "parts", "Lemon Juice"], [4, "parts", "Simple Syrup"]]
+
+[[drink]]
+name = "Amaretto Sour"
+glass = "old fashioned"
+description = "Amaretto, lemon and a little sugar."
+instructions = "Pour into a shaker."
+finish = "Shake with ice and strain over fresh ice."
+ingredients = [[9, "parts", "Amaretto"], [6, "parts", "Lemon Juice"], [2, "parts", "Simple Syrup"]]
+
+[[drink]]
+name = "Sidecar"
+glass = "coupe"
+description = "Brandy, orange liqueur and lemon."
+instructions = "Pour into a shaker."
+finish = "Shake with ice and strain into a chilled glass (sugar the rim first if you like)."
+ingredients = [[5, "parts", "Brandy"], [2, "parts", "Triple Sec"], [2, "parts", "Lemon Juice"]]
+
+[[drink]]
+name = "Corpse Reviver No. 2"
+glass = "coupe"
+description = "Gin, orange liqueur, Lillet and lemon in equal parts, with a whisper of absinthe."
+instructions = "Pour into a shaker."
+finish = "Add the absinthe, shake with ice and strain into a chilled glass."
+ingredients = [[1, "parts", "Gin"], [1, "parts", "Triple Sec"], [1, "parts", "Lillet Blanc"],
+               [1, "parts", "Lemon Juice"], [1, "dash", "Absinthe"]]
+
+# ------------------------------------------------------------------ the guest stirs it
+
+[[drink]]
+name = "Manhattan"
+glass = "coupe"
+popular = true
+description = "Whiskey, sweet vermouth and bitters."
+instructions = "Pour into a mixing glass."
+finish = "Add the bitters, stir with ice and strain into a chilled glass. A cherry if you have one."
+ingredients = [[5, "parts", "Whiskey"], [2, "parts", "Vermouth, Sweet"], [1, "dash", "Bitters, Angostura"]]
+
+[[drink]]
+name = "Martini, Dry"
+aliases = ["Dry Martini"]
+glass = "cocktail"
+description = "Gin with a little dry vermouth."
+instructions = "Pour into a mixing glass."
+finish = "Stir with ice and strain into a chilled glass. An olive or a lemon twist."
+ingredients = [[6, "parts", "Gin"], [1, "parts", "Vermouth, Dry"]]
+
+[[drink]]
+name = "Boulevardier"
+glass = "old fashioned"
+description = "A Negroni with whiskey instead of gin."
+instructions = "Pour into a mixing glass."
+finish = "Stir with ice and strain into a chilled glass (or over a big ice cube)."
+ingredients = [[3, "parts", "Whiskey"], [2, "parts", "Campari"], [2, "parts", "Vermouth, Sweet"]]
+
+[[drink]]
+name = "Sazerac"
+glass = "old fashioned"
+description = "Rye, sugar and Peychaud's bitters in an absinthe-rinsed glass, served neat. New Orleans' own."
+instructions = "Chill the glass, swirl the absinthe around it and pour out the excess, then pour into that glass. No ice."
+finish = "Add the bitters and stir. Lemon peel over the top."
+ingredients = [[1, "dash", "Absinthe", "before"], [8, "parts", "Whiskey, Rye"], [1, "parts", "Simple Syrup"],
+               [3, "dash", "Bitters, Peychaud's"]]
+
+[[drink]]
+name = "Sazerac, on the Rocks"
+aliases = ["Sazerac on the Rocks"]
+glass = "old fashioned"
+description = "The Sazerac over ice: rye, sugar, Peychaud's bitters and an absinthe rinse."
+instructions = "Swirl the absinthe around the glass and pour out the excess, then add the ice."
+finish = "Add the bitters and stir. Lemon peel over the top."
+ingredients = [[1, "dash", "Absinthe", "before"], [1, "fill", "Ice", "before"], [8, "parts", "Whiskey, Rye"],
+               [1, "parts", "Simple Syrup"], [3, "dash", "Bitters, Peychaud's"]]
+
+[[drink]]
+name = "Old Fashioned, Tequila"
+aliases = ["Tequila Old Fashioned"]
+glass = "old fashioned"
+description = "An Old Fashioned made with reposado tequila and agave."
+finish = "Add the bitters and stir a few times. An orange peel if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [8, "parts", "Tequila, Reposado"], [1, "parts", "Agave Syrup"], [2, "dash", "Bitters, Angostura"]]
+
+# ------------------------------------------------------------------ the guest muddles first
+
+[[drink]]
+name = "Mojito"
+glass = "highball"
+popular = true
+description = "Rum, lime, sugar, mint and soda."
+instructions = "Gently muddle the mint in the glass, then add the ice."
+finish = "Stir gently. A mint sprig on top if you have one."
+ingredients = [[6, "leaf", "Mint", "before"], [1, "fill", "Ice", "before"], [9, "parts", "Rum, White"], [4, "parts", "Lime Juice"],
+               [3, "parts", "Simple Syrup"], [12, "parts", "Soda Water"]]
+
+[[drink]]
+name = "Caipirinha"
+glass = "old fashioned"
+description = "Cachaca with muddled lime and sugar. Brazil's national cocktail."
+instructions = "Muddle the lime wedges with the sugar in the glass, then add the crushed ice."
+finish = "Stir well."
+ingredients = [[4, "wedge", "Lime", "before"], [2, "tsp", "Sugar", "before"],
+               [1, "fill", "Ice, Crushed", "before"], [1, "parts", "Cachaca"]]
+
+# ------------------------------------------------------------------ non-alcoholic
+
+[[drink]]
+name = "Shirley Temple"
+glass = "highball"
+popular = true
+description = "Ginger ale with a splash of grenadine."
+finish = "A cherry if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [10, "parts", "Ginger Ale"], [1, "parts", "Grenadine"]]
+
+[[drink]]
+name = "Roy Rogers"
+glass = "highball"
+description = "Cola with a splash of grenadine."
+finish = "A cherry if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [10, "parts", "Cola"], [1, "parts", "Grenadine"]]
+
+[[drink]]
+name = "Arnold Palmer"
+glass = "highball"
+description = "Half iced tea, half lemonade."
+ingredients = [[1, "fill", "Ice", "before"], [1, "parts", "Iced Tea"], [1, "parts", "Lemonade"]]
+
+[[drink]]
+name = "Cinderella"
+glass = "highball"
+description = "Orange, pineapple and lemon with a little grenadine and soda."
+ingredients = [[1, "fill", "Ice", "before"], [6, "parts", "Orange Juice"], [6, "parts", "Pineapple Juice"],
+               [2, "parts", "Lemon Juice"], [1, "parts", "Grenadine"], [3, "parts", "Soda Water"]]
+
+[[drink]]
+name = "Cranberry Spritzer"
+glass = "highball"
+description = "Cranberry and soda with a squeeze of lime."
+ingredients = [[1, "fill", "Ice", "before"], [9, "parts", "Cranberry Juice"], [9, "parts", "Soda Water"],
+               [1, "parts", "Lime Juice"]]
+
+[[drink]]
+name = "Virgin Mary"
+glass = "highball"
+description = "A Bloody Mary without the vodka."
+finish = "Add the sauces and a pinch each of salt and pepper, stir gently. A celery stalk if you have one."
+ingredients = [[1, "fill", "Ice", "before"], [9, "parts", "Tomato Juice"], [1, "parts", "Lemon Juice"],
+               [2, "dash", "Worcestershire Sauce"], [2, "dash", "Hot Sauce"]]
+
+[[drink]]
+name = "Nojito"
+glass = "highball"
+description = "A Mojito without the rum: lime, sugar, mint and soda."
+instructions = "Gently muddle the mint in the glass, then add the ice."
+finish = "Stir gently. A mint sprig on top if you have one."
+ingredients = [[6, "leaf", "Mint", "before"], [1, "fill", "Ice", "before"], [5, "parts", "Lime Juice"],
+               [4, "parts", "Simple Syrup"], [24, "parts", "Soda Water"]]

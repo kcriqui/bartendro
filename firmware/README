@@ -4,3 +4,7 @@ common    - a library that is common to both router and dispenser
 router    - source code for the router that controls the dispensers
 dispenser - source code for the dispensers
 
+prebuilt  - ready-made images
+windows   - batch files for programming boards from Windows
+
+How to program a board: docs/programming-boards.md

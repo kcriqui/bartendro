@@ -1,0 +1,15 @@
+{# Drinks to pick from (home screen, category pages): each is one big button, with the ingredients
+   and description inside it, under the name. #}
+{% macro drink_cards(drinks, cls="") %}
+<div class="drinks {{ cls }}">
+  {% for d in drinks %}
+  <a class="drink-item" href="/drink/{{ d.id }}">
+    <span class="name">{{ d.name | guest }}</span>
+    <span class="about">
+      <b class="ingredients">{{ d.items | rejectattr("parts", "none") | map(attribute="ingredient.name") | map("guest") | join(", ") }}</b>
+      {% if d.description %}<span class="desc">{{ d.description }}</span>{% endif %}
+    </span>
+  </a>
+  {% endfor %}
+</div>
+{% endmacro %}

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block body_class %}admin{% endblock %}
+{% block content %}
+<nav class="tabs">
+  <a href="/admin" class="{{ 'on' if tab == 'dispensers' }}">Dispensers</a>
+  <a href="/admin/drinks" class="{{ 'on' if tab == 'drinks' }}">Drinks</a>
+  <a href="/admin/ingredients" class="{{ 'on' if tab == 'ingredients' }}">Ingredients</a>
+  <a href="/admin/options" class="{{ 'on' if tab == 'options' }}">Options</a>
+  <a href="/admin/parties" class="{{ 'on' if tab == 'parties' }}">Parties</a>
+  <a href="/admin/plan" class="{{ 'on' if tab == 'plan' }}">Plan</a>
+  <a href="/admin/log" class="{{ 'on' if tab == 'log' }}">Log</a>
+</nav>
+{% if power %}{# kept up to date by app.js (showPower) #}
+<p id="power-warning" class="power-warning{% if not power.text %} past{% endif %}"{% if not (power.text or power.history) %} hidden{% endif %}><b>Power:</b>
+  <span id="power-text">{{ power.text }}</span> <span id="power-todo">{{ power.todo }}</span>
+  <span id="power-history">{{ power.history }}</span> <a href="/admin/log?errors=1">See the Log</a></p>
+{% endif %}
+{% if missing_text %}<p id="missing-pumps" class="power-warning">{{ missing_text }}</p>{% endif %}
+{% block admin %}{% endblock %}
+{% if has_password %}<form method="post" action="/admin/logout" class="footer"><button class="btn plain">Log out of Admin</button></form>{% endif %}
+<p class="footer">Bartendro {{ version }}</p>
+{# Filled in by app.js (pageTimes) from the browser's own clock: nothing here comes from the bot. #}
+<details id="page-times" class="page-times" hidden>
+  <summary id="page-times-now"></summary>
+  <p>What this screen spent on the last pages it opened, by its own clock. <b>Tap:</b> finger down until
+  the page was asked for. The other two count from there: <b>Waited</b> until the bot's answer began to
+  arrive, <b>On screen</b> until the page was first drawn. The difference between those two is this
+  screen's own work.</p>
+  <table>
+    <thead><tr><th>Page</th><th>Tap</th><th>Waited</th><th>On screen</th></tr></thead>
+    <tbody id="page-times-rows"></tbody>
+  </table>
+</details>
+{% endblock %}
