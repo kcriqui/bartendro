@@ -65,7 +65,7 @@
   </div>
   <label class="muted">Add something else on hand: <input name="add" list="all-ingredients" placeholder="ingredient"></label>
   <datalist id="all-ingredients">{% for i in all_ingredients %}<option value="{{ i.name }}">{% endfor %}</datalist>
-  <div class="button-row"><button class="btn primary">Save</button></div>
+  <div class="button-row action-bar"><button class="btn primary">Save</button></div>
 </form>
 
 {% if away %}

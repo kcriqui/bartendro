@@ -1010,3 +1010,13 @@ def test_feeling_lucky_opens_a_random_drink_from_the_menu(env):
             d.ingredient_id = None
         s.commit()
     assert lucky() == "/"  # nothing to pick from
+
+
+def test_every_long_admin_form_keeps_save_in_reach(env):
+    client, _, _, sessions = env
+    d = black_russian(sessions)
+    for page in ("/admin", "/admin/options", f"/admin/drink/{d}", "/admin/drink/new", "/admin/ingredient/1",
+                 "/admin/party/new"):
+        text = client.get(page).text
+        assert re.search(r'action-bar">\s*<button class="btn primary">Save</button>', text), page
+        assert text.count(">Save</button>") == 1, page  # and no second one that scrolls away
