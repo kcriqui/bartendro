@@ -144,8 +144,8 @@ the old start script used `/home/robert/bartendro/ui`). Then:
 ```
 
 The import lists anything it skipped or changed. Old custom drinks ("customizable margarita")
-and the wanted-drinks list are not carried over. The admin password is kept but stored hashed;
-`bartendro-db set-password` changes it.
+and the wanted-drinks list are not carried over. The old admin password isn't either: Admin starts
+open, and Admin > Options (or `bartendro-db set-password`) sets a password if you want one.
 
 ## 6. Web app
 

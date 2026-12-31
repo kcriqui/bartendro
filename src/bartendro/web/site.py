@@ -250,6 +250,7 @@ class Site:
         `ctx`. Also remembers a party preview (?party=<id>) in a cookie, or forgets it (?party=0)."""
         with self.sessions() as s:
             opts = options.get_all(s)
+            has_password = bool(opts.pop("login_password_hash"))  # the hash itself never goes near a page
             party = self.current_party(request, s)
             metric = opts["metric"]
 
@@ -263,7 +264,7 @@ class Site:
                 "version": __version__, "build": self.build, "nav": nav, "party": party, "theme_css": theme_css(party),
                 "banner": self.banner, "allow_uploads": self.allow_uploads, "sim": self.sim is not None,
                 "missing_text": self.bot.missing_text(),
-                "can_turn_off": self.turn_off is not None,
+                "has_password": has_password, "can_turn_off": self.turn_off is not None,
                 "power": self.power.status() if self.power else None, **ctx})
         # Without this the browser's Back button shows its saved copy of a page, with the menu or a
         # drink's amounts as they were then: the bottles or the recipe may have changed since.

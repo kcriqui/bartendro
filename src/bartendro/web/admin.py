@@ -15,11 +15,13 @@ from .. import eventlog, journal
 from ..db import options
 from ..db.menu import one_bottle_away
 from ..db.models import Dispenser, Drink, Ingredient, Kind, PourLog, RecipeItem, utcnow
+from .auth import AdminOnly
 from .site import SiteDep, drinks_using, field, one_line, ticks_per_ml_from_page
 
-HIDDEN_OPTIONS = {"login_password_hash"}  # not on the Options page
+# not on the Options page: the password has its own form, and the old app's other two do nothing here
+HIDDEN_OPTIONS = {"login_password_hash", "login_name", "must_login_to_dispense"}
 
-router = APIRouter()
+router = APIRouter(dependencies=[AdminOnly])
 
 
 # ---------------------------------------------------------------- dispensers
@@ -166,10 +168,11 @@ def _in_use(s, ing: Ingredient) -> bool:
 # ------------------------------------------------------------------- options
 
 @router.get("/admin/options")
-def admin_options(request: Request, site: SiteDep):
+def admin_options(request: Request, site: SiteDep, saved: str = ""):
+    """`saved`: how changing the password went (auth.set_password)."""
     return site.page(request, "admin/options.html",
                      fields=[(k, v) for k, v in options.DEFAULTS.items() if k not in HIDDEN_OPTIONS],
-                     choices=options.CHOICES)
+                     choices=options.CHOICES, saved=saved)
 
 
 @router.post("/admin/options")

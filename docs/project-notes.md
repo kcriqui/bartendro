@@ -18,8 +18,8 @@ touch (the Pi can't send video over USB-C); power the display separately.
 Architecture: one web app; a Chromium kiosk on localhost AND phones over WiFi at the same time.
 The server owns the state machine / pour lock (one drink at a time); the WebSocket pushes pour
 status to every screen. Why: the WiFi web UI was always unreliable on the old bots, so the local
-screen must not depend on WiFi. Kiosk setup belongs to milestone 5. No login for anyone (Kevin's
-call); the hosted demo is open too.
+screen must not depend on WiFi. Kiosk setup belongs to milestone 5. No login for
+guests; Admin has an optional password since 2026-12-30. The hosted demo is open.
 
 **DSI alternatives looked at (2026-10-23, SparkFun):** Kevin won't go beyond a Pi 4, which rules
 out the **Raspberry Pi Touch Display 2 - 10"** (1200x1920 portrait, DSI, $96.95): Pi 5 / Compute

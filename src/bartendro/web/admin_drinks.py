@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 from ..db import recipes
 from ..db.menu import NON_ALCOHOLIC, can_make, missing_for, suggest_bottles
 from ..db.models import Drink, Ingredient, RecipeItem
+from .auth import AdminOnly
 from .site import SiteDep, field, one_line
 
 BLANK_EDITOR_ROWS = 2  # empty ingredient rows the editor starts with
 
-router = APIRouter()
+router = APIRouter(dependencies=[AdminOnly])
 
 
 @router.get("/admin/drinks")

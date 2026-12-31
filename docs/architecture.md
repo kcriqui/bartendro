@@ -101,7 +101,7 @@ comment (e.g. "discovery retries are now bounded").
 **Database (`db/`)**
 - `models.py` (tables), `migrations/` (Alembic, no alembic.ini; run via `db.upgrade()`),
   `importer.py` (old bartendro.db -> new, read-only, keeps ids), `options.py` (typed settings;
-  password hashed - `check_password` is unused while there's no login), `recipes.py` (loads
+  the admin password hashed), `recipes.py` (loads
   classics.toml), `menu.py` (what can be made; parts -> ml with strength / tartness;
   `one_bottle_away`, `suggest_bottles` beam search; `display_name` for guest names).
 - Recipes are in parts, scaled to the glass size at pour time, like the old app.
@@ -174,7 +174,19 @@ warnings and errors only, the last 500 lines newest first with the time since st
 may only be set later in the boot), and a download of the whole boot. Earlier boots need the
 persistent journal (docs/pi-setup.md). The service gets `SupplementaryGroups=systemd-journal` to
 read it. Only on real hardware: not on simulated pumps or the hosted demo. Like the rest of Admin
-it has no login, so anyone on the bot's Wi-Fi can read it (it shows device names and addresses).
+it is open to anyone on the bot's Wi-Fi unless an admin password is set (it shows device names and
+addresses).
+
+**Admin password (`web/auth.py`, 2026-12-30)** - optional; a bot starts without one and Admin is open.
+Set, change or (both fields empty) remove it under Admin > Options, or with `bartendro-db set-password`,
+which is also the way back in when it's forgotten. With one set, `/admin/...` and the API calls its
+buttons make need a login; the menu, drinks, shots, the status socket and the error pop-up's Reset
+never do. A login lasts 12 hours on that screen; changing the password logs out every other one.
+Handlers are behind it by their router: `dependencies=[AdminOnly]` in the admin files, `admin_router`
+in `api.py`. `tests/test_auth.py` lists every open address, so a new one fails there until it's
+decided. Wrong guesses go in the event log and take a second each, one at a time. There's no
+HTTPS on the bot's Wi-Fi, so the password can be overheard there: use one that's used nowhere else.
+With `--no-uploads` (a public copy) the page doesn't offer it, or a visitor could lock the others out.
 
 **Simulator page (`/sim`, 2026-10-31)** - only when the pumps are simulated (`--sim N`): the
 dispensers 3 wide (Kevin's bots are 3 x 5, `SIM_COLUMNS`) with their LEDs animated using the
@@ -251,8 +263,8 @@ expected to fail (strict: fixing one means removing its mark).
   above.
 
 - **Stack:** FastAPI + Jinja templates + ~400 lines of plain JS. No htmx or CDN: the bot's hotspot
-  has no internet. WebSocket pushes pour status to every screen. **No login** (Kevin's call): anyone
-  on the bot's WiFi can use admin. Kiosk on localhost and phones at the same time.
+  has no internet. WebSocket pushes pour status to every screen. No login for guests; Admin has an
+  optional password (above). Kiosk on localhost and phones at the same time.
 - **Look:** the original Bartendro theme by default (colours from `ui/content/static/css/bartendro.css`,
   logo and robot images).
 - **Corner of every page:** the Bartendro logo, and the build date and time under the party name

@@ -20,6 +20,7 @@ from ..db import recipes
 from ..db.menu import display_name, resolve_line, scale_recipe, strength_of
 from ..db.models import Dispenser, Drink, Ingredient, RecipeItem
 from ..hw.turn_off import TurnOffError
+from .auth import AdminOnly
 from .site import (
     Site,
     SiteDep,
@@ -32,7 +33,8 @@ from .site import (
 )
 
 log = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter()  # what guests' screens use too
+admin_router = APIRouter(dependencies=[AdminOnly])  # the Admin pages' buttons
 
 
 class MakeRequest(BaseModel):
@@ -80,23 +82,24 @@ def api_status(site: SiteDep):
 
 @router.post("/api/reset")
 def api_reset(site: SiteDep):
+    """Open to guests: the pop-up they get after an error has this button, and a party goes on."""
     site.bot.reset()
     return site.bot.status()
 
 
-@router.post("/api/check-levels", status_code=202)
+@admin_router.post("/api/check-levels", status_code=202)
 def api_check_levels(site: SiteDep):
     site.bot.check_levels(background=True)
     return {"ok": True}
 
 
-@router.post("/api/levels/read")
+@admin_router.post("/api/levels/read")
 def api_read_levels(site: SiteDep):
     """The level test page asks for this over and over."""
     return {"levels": site.bot.read_levels()}
 
 
-@router.post("/api/levels/note")
+@admin_router.post("/api/levels/note")
 def api_note_levels(req: LevelNoteRequest, site: SiteDep):
     """Write the readings of this moment in the event log, with what was being tried."""
     levels = site.bot.read_levels()
@@ -139,7 +142,7 @@ def api_cancel_pour(site: SiteDep):
     return {"ok": True}
 
 
-@router.post("/api/drink-preview")
+@admin_router.post("/api/drink-preview")
 def api_drink_preview(req: PreviewRequest, site: SiteDep):
     """What the drink editor's unsaved rows would pour: per line pumped / by hand / missing,
     ml, and the drink's ABV and standard drinks. Nothing is saved."""
@@ -184,7 +187,7 @@ def api_drink_preview(req: PreviewRequest, site: SiteDep):
 
 # --------------------------------------------------------------------- pumps
 
-@router.post("/api/dispenser/{number}")
+@admin_router.post("/api/dispenser/{number}")
 def api_set_dispenser(number: int, req: PumpRequest, site: SiteDep):
     """Put a bottle on a pump (by ingredient name; "" = empty) and/or set its calibration."""
     bot = site.bot
@@ -217,7 +220,7 @@ def api_set_dispenser(number: int, req: PumpRequest, site: SiteDep):
     return result
 
 
-@router.post("/api/dispenser/{number}/keep-calibration")
+@admin_router.post("/api/dispenser/{number}/keep-calibration")
 def api_keep_calibration(number: int, site: SiteDep):
     """The stand-in calibration of a replaced pump will do: stop mentioning it."""
     with site.sessions() as s:
@@ -229,32 +232,32 @@ def api_keep_calibration(number: int, site: SiteDep):
     return {"ok": True}
 
 
-@router.post("/api/dispenser/{number}/test", status_code=202)
+@admin_router.post("/api/dispenser/{number}/test", status_code=202)
 def api_test(number: int, site: SiteDep):
     site.bot.test_dispense(number, background=True)
     return {"ok": True}
 
 
-@router.post("/api/dispenser/{number}/clean", status_code=202)
+@admin_router.post("/api/dispenser/{number}/clean", status_code=202)
 def api_clean_pump(number: int, site: SiteDep):
     site.bot.clean_pump(number, background=True)
     return {"ok": True}
 
 
-@router.post("/api/dispenser/{number}/run", status_code=202)
+@admin_router.post("/api/dispenser/{number}/run", status_code=202)
 def api_run(number: int, req: RunRequest, site: SiteDep):
     site.bot.run_pump(number, req.ms, req.reverse, background=True)
     return {"ok": True}
 
 
-@router.post("/api/pumps/run", status_code=202)
+@admin_router.post("/api/pumps/run", status_code=202)
 def api_run_all(req: RunRequest, site: SiteDep):
     """Every pump with a bottle: prime all the lines, or (reverse) empty them."""
     site.bot.run_pumps(None, req.ms, req.reverse, background=True)
     return {"ok": True}
 
 
-@router.post("/api/clean", status_code=202)
+@admin_router.post("/api/clean", status_code=202)
 def api_clean(req: CleanRequest, site: SiteDep):
     site.bot.clean(req.which, background=True)
     return {"ok": True}
@@ -281,12 +284,12 @@ def _turn_off(site: Site, restart: bool) -> dict:
     return {"ok": True}
 
 
-@router.post("/api/pi/shut-down", status_code=202)
+@admin_router.post("/api/pi/shut-down", status_code=202)
 def api_shut_down(site: SiteDep):
     return _turn_off(site, restart=False)
 
 
-@router.post("/api/pi/restart", status_code=202)
+@admin_router.post("/api/pi/restart", status_code=202)
 def api_restart(site: SiteDep):
     return _turn_off(site, restart=True)
 

@@ -17,6 +17,7 @@
 {% endif %}
 {% if missing_text %}<p id="missing-pumps" class="power-warning">{{ missing_text }}</p>{% endif %}
 {% block admin %}{% endblock %}
+{% if has_password %}<form method="post" action="/admin/logout" class="footer"><button class="btn plain">Log out of Admin</button></form>{% endif %}
 <p class="footer">Bartendro {{ version }}</p>
 {# Filled in by app.js (pageTimes) from the browser's own clock: nothing here comes from the bot. #}
 <details id="page-times" class="page-times" hidden>

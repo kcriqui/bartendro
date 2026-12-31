@@ -178,7 +178,7 @@ def test_import_default_database(session):
 
     assert options.get(session, "drink_size") == 150
     assert options.get(session, "use_shotbot_ui") is True
-    assert options.check_password(session, "boozemeup")
+    assert options.get(session, "login_password_hash") == ""  # the old app's password isn't carried over
 
     # same drinks as the old app would offer (it didn't filter on "available")
     made = {d.id for d in makeable_drinks(session, enabled_only=False)}

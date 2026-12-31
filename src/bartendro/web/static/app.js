@@ -83,6 +83,9 @@ const Bartendro = (() => {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (res.status === 401) {  // the login has run out, or the password was changed
+      location.href = `/admin/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    }
     let data = {};
     try { data = await res.json(); } catch (e) { /* empty body */ }
     if (!res.ok) throw new Error(data.error || data.detail || `${res.status} ${res.statusText}`);

@@ -1,6 +1,6 @@
 """FastAPI web app: drink menu, shots and admin pages, a JSON API the pages call, and a
 WebSocket that pushes the bot's status and pour events to every open screen (the bot's own
-touchscreen and phones alike). No login: whoever is on the bot's WiFi can use everything.
+touchscreen and phones alike). No login, unless an admin password is set (auth.py): then Admin needs one.
 
 create_app() takes a ready Bot, so tests and the server share the same code; server.py opens
 the hardware (or the simulator) and runs it.
@@ -11,6 +11,7 @@ Where things are:
     admin.py          Admin: dispensers, ingredients, options, logs
     admin_drinks.py   Admin > Drinks and the drink editor
     admin_parties.py  Admin > Parties
+    auth.py           the optional admin password: AdminOnly, the login page
     api.py            the JSON API the pages' buttons call, and the /ws status socket
     simpage.py        the /sim page (simulated pumps only)
     theme.py          a party's colours as CSS
@@ -33,7 +34,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__, eventlog
 from ..bot import Bot, BusyError, CantPourError
 from ..hw.power import Watcher as PowerWatcher
-from . import admin, admin_drinks, admin_parties, api, guest, simpage
+from . import admin, admin_drinks, admin_parties, api, auth, guest, simpage
 from .site import HERE, Site, access_logger, guest_event
 
 __all__ = ["create_app", "guest_event"]
@@ -46,7 +47,8 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
                system_log: bool = False, turn_off: Callable[[bool], None] | None = None) -> FastAPI:
     """`uploads`: folder for party logos (default: "uploads" next to the database).
     `banner`: a line shown on every page (the hosted demo bot: "simulated pumps").
-    `allow_uploads=False`: no logo uploads (a copy that's open to the internet).
+    `allow_uploads=False`: no logo uploads, and no setting an admin password from the web page (a
+    copy that's open to the internet).
     `reload_templates`: pick up template edits without a restart (development; otherwise every
     request checks every template file for changes - slow, especially on a network share).
     `access_log`: write one JSON line per request / WebSocket to this file (the hosted demo:
@@ -115,8 +117,9 @@ def create_app(bot: Bot, bot_name: str = "Bartendro", uploads: Path | None = Non
 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     app.mount("/uploads", StaticFiles(directory=uploads), name="uploads")
-    for pages in (guest, admin, admin_drinks, admin_parties, api, simpage):
+    for pages in (guest, auth, admin, admin_drinks, admin_parties, api, simpage):
         app.include_router(pages.router)
+    app.include_router(api.admin_router)
 
     if site.sim is not None:
         site.sim_view = simpage.SimView(site)

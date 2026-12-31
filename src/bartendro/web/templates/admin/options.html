@@ -30,4 +30,18 @@
     Priming and cleaning always run at full speed.</p>
   <button class="btn primary">Save</button>
 </form>
+{% if allow_uploads %}
+<form method="post" action="/admin/password" class="form" id="password">
+  <h2>Admin password</h2>
+  {% if saved == "differ" %}<p class="power-warning" role="alert">The two weren't the same: nothing changed.</p>
+  {% elif saved == "set" %}<p role="status"><b>Saved.</b> Every other screen has to log in again.</p>
+  {% elif saved == "removed" %}<p role="status"><b>Removed.</b></p>{% endif %}
+  <p class="hint">{% if has_password %}Admin asks for a password. Leave both empty to remove it.
+    {% else %}No password: anyone on the bot's Wi-Fi can use Admin.{% endif %}
+    Guests never need it. It crosses the Wi-Fi unencrypted, so pick one you use nowhere else.</p>
+  <label>New password <input type="password" name="password" autocomplete="new-password"></label>
+  <label>Again <input type="password" name="again" autocomplete="new-password"></label>
+  <button class="btn">{{ "Change password" if has_password else "Set password" }}</button>
+</form>
+{% endif %}
 {% endblock %}

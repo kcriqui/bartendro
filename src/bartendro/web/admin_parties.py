@@ -12,6 +12,7 @@ from starlette.datastructures import UploadFile
 
 from ..db.menu import by_category
 from ..db.models import Party, PartyDrink
+from .auth import AdminOnly
 from .site import ESSENTIALS, SiteDep, field, one_line
 from .theme import DEFAULTS as THEME_DEFAULTS
 from .theme import valid as valid_color
@@ -21,7 +22,7 @@ MAX_LOGO_BYTES = 2_000_000
 ROBOTS = {"": "Bartendro party robot", "bar2d2": "Bar2D2 (astromech dome on a Dalek)"}  # Party.robot
 MARQUEE_MAX = 200
 
-router = APIRouter()
+router = APIRouter(dependencies=[AdminOnly])
 
 
 @router.get("/admin/parties")

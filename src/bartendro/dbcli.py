@@ -131,14 +131,14 @@ def cmd_suggest(args) -> int:
 
 def cmd_set_password(args) -> int:
     Session = open_db(_db_path(args))
-    pw = getpass.getpass("New admin password: ")
-    if not pw or pw != getpass.getpass("Again: "):
-        print("passwords empty or don't match; not changed")
+    pw = getpass.getpass("New admin password (empty: none, Admin is open): ")
+    if pw != getpass.getpass("Again: "):
+        print("passwords don't match; not changed")
         return 1
     with Session() as s:
         options.set_password(s, pw)
         s.commit()
-    print("admin password set")
+    print("admin password set" if pw else "admin password removed: Admin is open")
     return 0
 
 
@@ -193,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--keep", action="append", metavar="INGREDIENT", help="bottle that must be included")
     s.set_defaults(fn=cmd_suggest)
 
-    sub.add_parser("set-password", help="set the admin password").set_defaults(fn=cmd_set_password)
+    sub.add_parser("set-password", help="set, change or (empty) remove the admin password").set_defaults(fn=cmd_set_password)
 
     s = sub.add_parser("revision", help="(developers) autogenerate a migration after changing models.py")
     s.add_argument("-m", "--message", required=True)

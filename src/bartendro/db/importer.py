@@ -6,7 +6,7 @@ the same id before and after. Mapping:
     booze (+ booze_group / booze_group_booze)  -> ingredient (generic_id from the group)
     drink + drink_name, drink_booze            -> drink, recipe_item (parts)
     dispenser                                  -> dispenser (id N -> dispenser #N)
-    option                                     -> option (password stored hashed)
+    option                                     -> option (not the admin password)
     drink_log + shot_log                       -> pour_log
     custom_drink*, wanted_drink_list, version  -> not imported (old UI features / Alembic now)
 
@@ -106,7 +106,7 @@ def import_legacy(old_path: str | Path, session: Session, replace: bool = False,
     """Import `old_path` into `session`'s database (schema already up to date) and commit.
     Refuses to touch a database that already has drinks or ingredients unless `replace`.
     `logs=False`: leave out the drink / shot logs; `settings=False`: leave out the options
-    (sizes, password, ...) - just the recipes and the bottles."""
+    (sizes, ...) - just the recipes and the bottles."""
     old = _Old(Path(old_path))
     try:
         has_data = session.scalar(select(func.count()).select_from(Ingredient)) or \
@@ -256,8 +256,8 @@ def _import_options(old_options: dict[str, object], session: Session, report: Re
         text = _text(value)
         if key == "login_passwd":
             if text:
-                options.set_password(session, text)
-                report.warn("admin password imported (now stored hashed)")
+                # many bots still have the old app's well-known default: better none than that one
+                report.warn("admin password not imported: set one in Admin > Options if you want one")
             continue
         if key not in options.DEFAULTS:
             report.warn(f"option {key}={text!r}: unknown, not imported")

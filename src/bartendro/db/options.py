@@ -16,7 +16,7 @@ DEFAULTS: dict[str, bool | int | str] = {
     "use_liquid_level_sensors": False,
     "must_login_to_dispense": False,
     "login_name": "bartendro",
-    "login_password_hash": "",  # empty: no admin password set yet (see set_password)
+    "login_password_hash": "",  # empty: no admin password, Admin is open (see set_password)
     "metric": False,
     "drink_size": 150,      # ml
     "taster_size": 30,      # ml
@@ -122,4 +122,5 @@ def check_password(session: Session, password: str) -> bool:
 
 
 def set_password(session: Session, password: str) -> None:
-    set(session, "login_password_hash", hash_password(password))
+    """An empty one removes it: Admin is open again."""
+    set(session, "login_password_hash", hash_password(password) if password else "")
